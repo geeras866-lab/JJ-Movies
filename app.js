@@ -16,6 +16,7 @@ var carouselInterval = null;
 var inlineSearch = "";
 var currentActiveStreamUrl = "";
 var currentActiveMovieTitle = "JJ Movies";
+var currentActiveResumeKey = "";
 var MOVIES_CACHE_KEY = "jj_movies_cache_v1";
 
 // ---------- Notch / cutout support + black background ----------
@@ -250,6 +251,187 @@ function handleMissingPoster(imgElement, movieTitle) {
 }
 window.handleMissingPoster = handleMissingPoster;
 
+// ---------- Continue Watching & Playback Recovery Helpers ----------
+function computeResumeStorageKey(meta, fallbackTitle) {
+  if (meta && meta.episodeId) {
+    return "jj_watch_pos_ep_" + String(meta.episodeId);
+  }
+  if (meta && meta.id) {
+    return "jj_watch_pos_movie_" + String(meta.id);
+  }
+  var cleanTitle = String(fallbackTitle || currentActiveMovieTitle || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return cleanTitle ? ("jj_watch_pos_title_" + cleanTitle) : "";
+}
+
+function saveVideoResumeTime(video, key) {
+  var storageKey = key || currentActiveResumeKey;
+  if (!video || !storageKey) return;
+  var sec = Number(video.currentTime);
+  if (!Number.isFinite(sec) || sec < 3) return;
+  if (Number.isFinite(video.duration) && video.duration > 15 && sec > video.duration - 8) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      time: Math.floor(sec),
+      updatedAt: Date.now()
+    }));
+  } catch (e) {}
+}
+
+function getSavedVideoResumeTime(key) {
+  var storageKey = key || currentActiveResumeKey;
+  if (!storageKey) return 0;
+  try {
+    var raw = localStorage.getItem(storageKey);
+    if (!raw) return 0;
+    var parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.time === "number" && parsed.time > 3) {
+      return Math.floor(parsed.time);
+    }
+  } catch (e) {}
+  return 0;
+}
+
+function seekToSavedPositionIfNeeded(video, key) {
+  var targetSec = getSavedVideoResumeTime(key);
+  if (!video || !targetSec || targetSec <= 3) return;
+  if (Number.isFinite(video.duration) && video.duration > 10 && targetSec >= video.duration - 5) return;
+  if (Math.abs((video.currentTime || 0) - targetSec) > 2) {
+    try {
+      video.currentTime = targetSec;
+    } catch (e) {}
+  }
+}
+
+function ensureAudioAndPlayback(video) {
+  if (!video) return;
+  try {
+    if (video.muted) video.muted = false;
+    if (typeof video.volume === "number" && video.volume < 0.1) video.volume = 1;
+  } catch (e) {}
+  var p = video.play();
+  if (p && typeof p.catch === "function") {
+    p.catch(function () {});
+  }
+}
+
+function recoverVideoSurface(video, key) {
+  if (!video) return;
+  var activeKey = key || currentActiveResumeKey;
+  var savedTime = getSavedVideoResumeTime(activeKey) || Math.floor(video.currentTime || 0);
+  var srcUrl = video.currentSrc || video.src || currentActiveStreamUrl || "";
+
+  // Fix black screen / frozen decoder after Android screen wake
+  if (srcUrl && (video.readyState < 2 || video.networkState === video.NETWORK_NO_SOURCE)) {
+    try {
+      if (!video.src || video.src !== srcUrl) {
+        video.src = srcUrl;
+      }
+      video.load();
+      video.addEventListener("loadedmetadata", function onLoadedMeta() {
+        video.removeEventListener("loadedmetadata", onLoadedMeta);
+        if (savedTime > 3) {
+          try { video.currentTime = savedTime; } catch (e) {}
+        }
+        ensureAudioAndPlayback(video);
+      }, { once: true });
+      return;
+    } catch (e) {}
+  }
+
+  if (savedTime > 3 && Math.abs((video.currentTime || 0) - savedTime) > 3) {
+    try { video.currentTime = savedTime; } catch (e) {}
+  }
+  ensureAudioAndPlayback(video);
+}
+
+function bindVideoStabilityAndResume(video, key) {
+  if (!video || video.dataset.jjStabilityBound === "1") return;
+  video.dataset.jjStabilityBound = "1";
+  var activeKey = key || currentActiveResumeKey;
+  var appliedInitialSeek = false;
+  var lastAudioKickAt = 0;
+
+  var applyResumeOnce = function () {
+    if (appliedInitialSeek) return;
+    var saved = getSavedVideoResumeTime(activeKey);
+    if (saved > 3 && (!Number.isFinite(video.duration) || video.duration <= 0 || saved < video.duration - 5)) {
+      appliedInitialSeek = true;
+      try { video.currentTime = saved; } catch (e) {}
+    }
+  };
+
+  video.addEventListener("loadedmetadata", function () {
+    applyResumeOnce();
+    ensureAudioAndPlayback(video);
+  });
+
+  video.addEventListener("canplay", function () {
+    applyResumeOnce();
+    ensureAudioAndPlayback(video);
+  });
+
+  video.addEventListener("timeupdate", function () {
+    var sec = Math.floor(video.currentTime || 0);
+    if (sec > 3 && sec % 4 === 0) {
+      saveVideoResumeTime(video, activeKey);
+    }
+  });
+
+  video.addEventListener("pause", function () {
+    saveVideoResumeTime(video, activeKey);
+  });
+
+  // Prevent mid-movie audio cut or stalled buffer freeze
+  video.addEventListener("stalled", function () {
+    saveVideoResumeTime(video, activeKey);
+    var now = Date.now();
+    if (now - lastAudioKickAt > 2500) {
+      lastAudioKickAt = now;
+      setTimeout(function () {
+        recoverVideoSurface(video, activeKey);
+      }, 300);
+    }
+  });
+
+  video.addEventListener("waiting", function () {
+    try {
+      if (video.muted) video.muted = false;
+      if (video.volume === 0) video.volume = 1;
+    } catch (e) {}
+  });
+}
+
+(function initGlobalWakeAndResumeListeners() {
+  document.addEventListener("visibilitychange", function () {
+    var videos = document.querySelectorAll("video");
+    if (document.hidden) {
+      videos.forEach(function (v) { saveVideoResumeTime(v, currentActiveResumeKey); });
+      return;
+    }
+    setTimeout(function () {
+      document.querySelectorAll("video").forEach(function (v) {
+        recoverVideoSurface(v, currentActiveResumeKey);
+      });
+    }, 250);
+  });
+
+  window.addEventListener("pageshow", function () {
+    setTimeout(function () {
+      document.querySelectorAll("video").forEach(function (v) {
+        recoverVideoSurface(v, currentActiveResumeKey);
+      });
+    }, 250);
+  });
+
+  window.addEventListener("focus", function () {
+    setTimeout(function () {
+      document.querySelectorAll("video").forEach(function (v) {
+        recoverVideoSurface(v, currentActiveResumeKey);
+      });
+    }, 250);
+  });
+})();
+
 // ---------- Server Proxy Helpers ----------
 async function fetchFromApi(type, params) {
   var queryObj = Object.assign({ type: type }, params || {});
@@ -402,6 +584,7 @@ async function playMovieByFileName(fileName, title) {
 
   var playTitle = title || cleanFile.replace(/\.[^/.]+$/, "");
   currentActiveMovieTitle = playTitle;
+  currentActiveResumeKey = computeResumeStorageKey(null, playTitle);
 
   var signedUrl = await fetchSignedUrlByFileName(cleanFile);
   currentActiveStreamUrl = signedUrl;
@@ -424,7 +607,7 @@ async function playMovieByFileName(fileName, title) {
     modal.style.zIndex = "99999";
   }
 
-  await playMovieStream(signedUrl, playTitle, "token");
+  await playMovieStream(signedUrl, playTitle, "token", { title: playTitle });
   return signedUrl;
 }
 window.playMovieByFileName = playMovieByFileName;
@@ -578,6 +761,7 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
   if (window.__JJ_APP_BLOCKED) return;
   var cleanTitle = title || "Playing Movie";
   currentActiveMovieTitle = cleanTitle;
+  currentActiveResumeKey = computeResumeStorageKey(meta, cleanTitle);
 
   var servers = [];
   if (s1) servers.push({ name: "⚡ Server 1", url: s1, linkType: linkType, serverNum: "1" });
@@ -641,6 +825,8 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
   if (!stage) return;
   var raw = String(rawUrl || "").trim();
   if (title) currentActiveMovieTitle = title;
+  var activeResumeKey = computeResumeStorageKey(meta, currentActiveMovieTitle);
+  if (activeResumeKey) currentActiveResumeKey = activeResumeKey;
 
   stage.innerHTML = '<div style="color:#cbd5e1;padding:30px;text-align:center;font-size:13px;">⚡ Loading stream...</div>';
 
@@ -667,13 +853,21 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
     video.controls = true;
     video.autoplay = true;
     video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
     video.setAttribute("controlsList", "nodownload");
     video.style.width = "100%";
     video.style.height = "100%";
     video.style.background = "#000";
     video.style.objectFit = "contain";
 
+    bindVideoStabilityAndResume(video, currentActiveResumeKey);
+
     video.addEventListener("error", function () {
+      var savedPos = getSavedVideoResumeTime(currentActiveResumeKey);
+      if (savedPos > 3) {
+        try { localStorage.setItem(currentActiveResumeKey, JSON.stringify({ time: savedPos, updatedAt: Date.now() })); } catch (e) {}
+      }
       stage.innerHTML = '<div style="color:#fff;padding:20px;text-align:center;font-size:13px;">Video play avvatledu. MP4 (H.264 + AAC) leda Server 2 try cheyandi.</div>';
     });
 
@@ -683,6 +877,10 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
           var h = new Hls();
           h.loadSource(url);
           h.attachMedia(video);
+          h.on(Hls.Events.MANIFEST_PARSED, function () {
+            seekToSavedPositionIfNeeded(video, currentActiveResumeKey);
+            ensureAudioAndPlayback(video);
+          });
         }
       });
     } else {
@@ -690,7 +888,7 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
     }
 
     stage.appendChild(video);
-    video.play().catch(function () {});
+    ensureAudioAndPlayback(video);
   } else {
     var iframe = document.createElement("iframe");
     iframe.id = "vlcInAppIframe";
@@ -708,6 +906,10 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
 }
 
 function closeInAppPlayer(fromPopState) {
+  var activeVid = document.getElementById("vlcInAppPlayer");
+  if (activeVid) {
+    saveVideoResumeTime(activeVid, currentActiveResumeKey);
+  }
   var modal = document.getElementById("inAppVideoModal");
   var stage = document.getElementById("jjPlayerStage");
   exitTrueFullscreen();
