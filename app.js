@@ -320,7 +320,6 @@ function recoverVideoSurface(video, key) {
   var savedTime = getSavedVideoResumeTime(activeKey) || Math.floor(video.currentTime || 0);
   var srcUrl = video.currentSrc || video.src || currentActiveStreamUrl || "";
 
-  // Fix black screen / frozen decoder after Android screen wake
   if (srcUrl && (video.readyState < 2 || video.networkState === video.NETWORK_NO_SOURCE)) {
     try {
       if (!video.src || video.src !== srcUrl) {
@@ -344,12 +343,13 @@ function recoverVideoSurface(video, key) {
   ensureAudioAndPlayback(video);
 }
 
-function bindVideoStabilityAndResume(video, key) {
+function bindVideoStabilityAndResume(video, key, retryContext) {
   if (!video || video.dataset.jjStabilityBound === "1") return;
   video.dataset.jjStabilityBound = "1";
   var activeKey = key || currentActiveResumeKey;
   var appliedInitialSeek = false;
   var lastAudioKickAt = 0;
+  var tokenRefreshedOnce = false;
 
   var applyResumeOnce = function () {
     if (appliedInitialSeek) return;
@@ -381,7 +381,6 @@ function bindVideoStabilityAndResume(video, key) {
     saveVideoResumeTime(video, activeKey);
   });
 
-  // Prevent mid-movie audio cut or stalled buffer freeze
   video.addEventListener("stalled", function () {
     saveVideoResumeTime(video, activeKey);
     var now = Date.now();
@@ -398,6 +397,32 @@ function bindVideoStabilityAndResume(video, key) {
       if (video.muted) video.muted = false;
       if (video.volume === 0) video.volume = 1;
     } catch (e) {}
+  });
+
+  // Auto-refresh token once on stream error / expiry
+  video.addEventListener("error", function () {
+    var savedPos = getSavedVideoResumeTime(activeKey) || Math.floor(video.currentTime || 0);
+    if (savedPos > 3) {
+      try { localStorage.setItem(activeKey, JSON.stringify({ time: savedPos, updatedAt: Date.now() })); } catch (e) {}
+    }
+    if (!tokenRefreshedOnce && retryContext && retryContext.rawUrl && isWorkerStreamLink(retryContext.rawUrl)) {
+      tokenRefreshedOnce = true;
+      refreshStreamUrlWithRetry(retryContext.rawUrl, retryContext.linkType, retryContext.meta)
+        .then(function (freshUrl) {
+          if (!freshUrl) return;
+          currentActiveStreamUrl = freshUrl;
+          video.src = freshUrl;
+          video.load();
+          video.addEventListener("loadedmetadata", function onFreshMeta() {
+            video.removeEventListener("loadedmetadata", onFreshMeta);
+            if (savedPos > 3) {
+              try { video.currentTime = savedPos; } catch (e) {}
+            }
+            ensureAudioAndPlayback(video);
+          }, { once: true });
+        })
+        .catch(function () {});
+    }
   });
 }
 
@@ -465,6 +490,15 @@ async function fetchSignedUrlByFileName(fileName, meta) {
   var data = await res.json();
   if (!data || !data.url) throw new Error("Invalid token stream response");
   return String(data.url).trim();
+}
+
+async function refreshStreamUrlWithRetry(rawUrl, linkType, meta) {
+  var raw = String(rawUrl || "").trim();
+  var workerFile = extractWorkerFileName(raw);
+  if (workerFile) {
+    return fetchSignedUrlByFileName(workerFile, meta);
+  }
+  return resolveTokenStreamUrl(raw, linkType, meta);
 }
 
 // ---------- Pixeldrain + Filemoon + B2 Worker Helpers ----------
@@ -861,14 +895,20 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
     video.style.background = "#000";
     video.style.objectFit = "contain";
 
-    bindVideoStabilityAndResume(video, currentActiveResumeKey);
+    bindVideoStabilityAndResume(video, currentActiveResumeKey, {
+      rawUrl: raw,
+      linkType: linkType,
+      meta: meta
+    });
 
     video.addEventListener("error", function () {
       var savedPos = getSavedVideoResumeTime(currentActiveResumeKey);
       if (savedPos > 3) {
         try { localStorage.setItem(currentActiveResumeKey, JSON.stringify({ time: savedPos, updatedAt: Date.now() })); } catch (e) {}
       }
-      stage.innerHTML = '<div style="color:#fff;padding:20px;text-align:center;font-size:13px;">Video play avvatledu. MP4 (H.264 + AAC) leda Server 2 try cheyandi.</div>';
+      if (!isWorkerStreamLink(raw)) {
+        stage.innerHTML = '<div style="color:#fff;padding:20px;text-align:center;font-size:13px;">Video play avvatledu. MP4 (H.264 + AAC) leda Server 2 try cheyandi.</div>';
+      }
     });
 
     if (/\.m3u8(\?.*)?$/i.test(url) && !video.canPlayType("application/vnd.apple.mpegurl")) {
@@ -915,6 +955,9 @@ function closeInAppPlayer(fromPopState) {
   exitTrueFullscreen();
   if (stage) stage.innerHTML = "";
   if (modal) modal.style.display = "none";
+  if (typeof renderContinueWatchingStrip === "function") {
+    renderContinueWatchingStrip();
+  }
   if (!fromPopState && history.state && history.state.jjPlayerOpen) {
     try { history.back(); } catch (e) {}
   }
@@ -1204,6 +1247,48 @@ function loadMovies() {
     });
 }
 
+function renderContinueWatchingStrip() {
+  var gridParent = movieGrid && movieGrid.parentNode;
+  if (!gridParent || !Array.isArray(movies) || !movies.length) return;
+
+  var existing = document.getElementById("jjContinueWatchingBar");
+  if (existing) existing.remove();
+
+  var items = [];
+  movies.forEach(function (m) {
+    if (isSeries(m)) return;
+    try {
+      var raw = localStorage.getItem("jj_watch_pos_movie_" + m.id);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.time === "number" && parsed.time > 10) {
+        items.push({ movie: m, sec: Math.floor(parsed.time), updatedAt: parsed.updatedAt || 0 });
+      }
+    } catch (e) {}
+  });
+
+  if (!items.length) return;
+  items.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+
+  var bar = document.createElement("div");
+  bar.id = "jjContinueWatchingBar";
+  bar.style.cssText = "margin:0 0 14px;padding:10px 12px;background:#0d1526;border:1px solid rgba(255,65,102,0.35);border-radius:12px;";
+  bar.innerHTML =
+    '<div style="font-size:12px;font-weight:800;color:#fff;margin-bottom:8px;">▶ CONTINUE WATCHING</div>' +
+    '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;">' +
+      items.slice(0, 8).map(function (entry) {
+        var mins = Math.floor(entry.sec / 60);
+        return '<button type="button" onclick="openMoviePlayerById(\'' + escapeHTML(entry.movie.id) + '\')" ' +
+          'style="flex-shrink:0;background:#162238;border:1px solid rgba(255,255,255,0.14);color:#f8fafc;border-radius:8px;padding:8px 12px;text-align:left;cursor:pointer;">' +
+          '<div style="font-size:12px;font-weight:800;">' + escapeHTML(entry.movie.title) + '</div>' +
+          '<div style="font-size:10px;color:#ff7293;margin-top:2px;">Resume ~' + mins + 'm</div>' +
+        '</button>';
+      }).join("") +
+    '</div>';
+
+  gridParent.insertBefore(bar, movieGrid);
+}
+
 function renderShowcaseCarousel() {
   var bannerContainer = document.getElementById("bannerCarousel");
   if (!bannerContainer) return;
@@ -1373,6 +1458,8 @@ function renderMovies() {
 
   movieGrid.innerHTML = "";
   filtered.forEach(function (movie) { movieGrid.appendChild(createMovieCard(movie)); });
+
+  renderContinueWatchingStrip();
 
   if (movieCount) movieCount.textContent = filtered.length + (filtered.length === 1 ? " title" : " titles");
   if (emptyMessage) emptyMessage.hidden = filtered.length !== 0;
