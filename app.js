@@ -260,13 +260,19 @@ async function fetchFromApi(type, params) {
 }
 
 async function fetchSignedUrlByFileName(fileName, meta) {
-  var cleanFile = String(fileName || "").trim().replace(/^\/+/, "");
-  if (!cleanFile) throw new Error("Missing file name");
-
   var queryParams = new URLSearchParams();
-  queryParams.set("file", cleanFile);
-  if (meta && meta.id) queryParams.set("id", String(meta.id));
-  if (meta && meta.episodeId) queryParams.set("episode_id", String(meta.episodeId));
+
+  if (meta && meta.episodeId) {
+    queryParams.set("episode_id", String(meta.episodeId));
+    if (meta.server) queryParams.set("server", String(meta.server));
+  } else if (meta && meta.id) {
+    queryParams.set("id", String(meta.id));
+    if (meta.server) queryParams.set("server", String(meta.server));
+  } else {
+    var cleanFile = String(fileName || "").trim().replace(/^\/+/, "");
+    if (!cleanFile) throw new Error("Missing file name");
+    queryParams.set("file", cleanFile);
+  }
 
   var res = await fetch(API_BASE + "/get-token?" + queryParams.toString(), {
     method: "GET",
@@ -282,6 +288,7 @@ async function fetchSignedUrlByFileName(fileName, meta) {
 // ---------- Pixeldrain + Filemoon + B2 Worker Helpers ----------
 function isDirectVideoFile(url) {
   if (!url) return false;
+  if (/\/s\/[A-Za-z0-9_-]+(\?.*)?$/i.test(url)) return true;
   return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(url);
 }
 
@@ -573,8 +580,8 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
   currentActiveMovieTitle = cleanTitle;
 
   var servers = [];
-  if (s1) servers.push({ name: "⚡ Server 1", url: s1, linkType: linkType });
-  if (s2) servers.push({ name: "🚀 Server 2", url: s2, linkType: linkType });
+  if (s1) servers.push({ name: "⚡ Server 1", url: s1, linkType: linkType, serverNum: "1" });
+  if (s2) servers.push({ name: "🚀 Server 2", url: s2, linkType: linkType, serverNum: "2" });
   if (!servers.length) return;
 
   if (hasNativeVlcBridge()) {
@@ -584,7 +591,8 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
     });
     if (vlcServer) {
       try {
-        var playableUrl = await resolveTokenStreamUrl(vlcServer.url, vlcServer.linkType, meta);
+        var vlcMeta = Object.assign({}, meta || {}, { server: vlcServer.serverNum });
+        var playableUrl = await resolveTokenStreamUrl(vlcServer.url, vlcServer.linkType, vlcMeta);
         currentActiveStreamUrl = playableUrl;
         launchNativeVlc(playableUrl, cleanTitle);
       } catch (err) {
@@ -617,12 +625,14 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
     btn.addEventListener("click", function () {
       serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      playMovieStream(srv.url, cleanTitle, srv.linkType, meta);
+      var srvMeta = Object.assign({}, meta || {}, { server: srv.serverNum });
+      playMovieStream(srv.url, cleanTitle, srv.linkType, srvMeta);
     });
     serverContainer.appendChild(btn);
   });
 
-  playMovieStream(servers[0].url, cleanTitle, servers[0].linkType, meta);
+  var firstMeta = Object.assign({}, meta || {}, { server: servers[0].serverNum });
+  playMovieStream(servers[0].url, cleanTitle, servers[0].linkType, firstMeta);
 }
 
 async function playMovieStream(rawUrl, title, linkType, meta) {
