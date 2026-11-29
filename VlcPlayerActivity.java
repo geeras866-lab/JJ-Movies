@@ -948,7 +948,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
             return;
         }
 
-        // Re-attach views cleanly to avoid black surface after screen off/on
         try {
             mediaPlayer.detachViews();
             mediaPlayer.attachViews(videoLayout, null, false, false);
