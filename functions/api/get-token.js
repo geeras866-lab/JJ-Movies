@@ -10,14 +10,15 @@ async function getActiveWorkerUrl(env) {
         vaultUrl.replace(/\/+$/, "") +
         "/rest/v1/cf_accounts?select=stream_url&is_active=eq.true&limit=1";
 
-      const res = await fetch(endpoint, {
-        cache: "no-store",
-        headers: {
-          apikey: vaultKey,
-          Authorization: "Bearer " + vaultKey,
-          "Cache-Control": "no-store"
-        }
-      });
+      const headers = {
+        apikey: vaultKey,
+        "Cache-Control": "no-store"
+      };
+      if (vaultKey.startsWith("eyJ")) {
+        headers.Authorization = "Bearer " + vaultKey;
+      }
+
+      const res = await fetch(endpoint, { cache: "no-store", headers });
 
       if (res.ok) {
         const rows = await res.json();
@@ -37,24 +38,27 @@ async function getActiveWorkerUrl(env) {
 }
 
 async function resolveStreamPathById(env, id, episodeId, server) {
-  const sbUrl = String(
-    env.SUPABASE_URL || env.APP_SUPABASE_URL || env.VAULT_SUPABASE_URL || env.MAIN_SB_URL || ""
-  ).trim().replace(/\/+$/, "");
+  const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const sbKey = String(
-    env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || env.VAULT_SERVICE_KEY || env.MAIN_SB_KEY || ""
+    env.SUPABASE_KEY || env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || ""
   ).trim();
 
   if (!sbUrl || !sbKey) return "";
 
   const headers = {
     apikey: sbKey,
-    Authorization: "Bearer " + sbKey,
+    "Content-Type": "application/json",
     "Cache-Control": "no-store"
   };
 
+  // Only send Bearer token for legacy JWT keys (not sb_publishable_ keys)
+  if (sbKey.startsWith("eyJ")) {
+    headers.Authorization = "Bearer " + sbKey;
+  }
+
   const slot = server === "2" ? "stream_url_2" : "stream_url_1";
 
-  // 1. Episode ID unte direct ga episodes table check cheyyi
+  // 1. Episode ID unte episodes table check cheyyi
   if (episodeId) {
     try {
       const res = await fetch(
