@@ -138,6 +138,13 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         hideSystemUi();
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView wv = getBridge().getWebView();
+                wv.onResume();
+                wv.resumeTimers();
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override
