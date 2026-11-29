@@ -37,6 +37,37 @@ async function getActiveWorkerUrl(env) {
   return String(env.STREAM_WORKER_URL || "").trim().replace(/\/+$/, "");
 }
 
+function extractPrivateB2Path(rawUrl) {
+  const val = String(rawUrl || "").trim();
+  if (!val) return "";
+
+  // 1. Handle fake https://b2_1/filename format
+  const b2Fake = val.match(/^https?:\/\/(b2_[a-zA-Z0-9_-]+)\/(.+)$/i);
+  if (b2Fake) {
+    let pathPart = b2Fake[2].split("?")[0];
+    try { pathPart = decodeURIComponent(pathPart); } catch (_) {}
+    return b2Fake[1] + "/" + pathPart;
+  }
+
+  // 2. Handle old *.workers.dev/b2_1/filename format
+  if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) {
+    try {
+      const u = new URL(val);
+      return decodeURIComponent(u.pathname.replace(/^\/+/, ""));
+    } catch (_) {
+      return val.replace(/^https?:\/\/[^\/]+/i, "").replace(/^\/+/, "").split("?")[0];
+    }
+  }
+
+  // 3. Plain path (e.g. b2_1/filename.mkv or filename.mkv)
+  if (!/^https?:\/\//i.test(val)) {
+    return val.replace(/^\/+/, "");
+  }
+
+  // Real external URL (Filemoon, Pixeldrain, etc.)
+  return "";
+}
+
 async function resolveStreamPathById(env, id, episodeId, server) {
   const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const sbKey = String(
@@ -51,14 +82,12 @@ async function resolveStreamPathById(env, id, episodeId, server) {
     "Cache-Control": "no-store"
   };
 
-  // Only send Bearer token for legacy JWT keys (not sb_publishable_ keys)
   if (sbKey.startsWith("eyJ")) {
     headers.Authorization = "Bearer " + sbKey;
   }
 
   const slot = server === "2" ? "stream_url_2" : "stream_url_1";
 
-  // 1. Episode ID unte episodes table check cheyyi
   if (episodeId) {
     try {
       const res = await fetch(
@@ -76,7 +105,6 @@ async function resolveStreamPathById(env, id, episodeId, server) {
     } catch (_) {}
   }
 
-  // 2. Movie ID unte movies table check cheyyi
   if (id) {
     try {
       const res = await fetch(
@@ -122,15 +150,17 @@ export async function onRequestGet(context) {
     });
   }
 
-  // Filemoon / External HTTP URLs -> Direct ga return cheyyi (Block avvadu)
-  if (/^https?:\/\//i.test(file)) {
+  // Check if it's a private B2 / Worker file first
+  const privateB2Path = extractPrivateB2Path(file);
+
+  // If NOT a private B2 file, it's a real external link (Filemoon, etc.) -> Return directly
+  if (!privateB2Path) {
     return new Response(JSON.stringify({ url: file, type: "external" }), {
       status: 200,
       headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
     });
   }
 
-  const cleanFile = file.replace(/^\/+/, "");
   const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
   const workerUrl = await getActiveWorkerUrl(env);
 
@@ -143,7 +173,7 @@ export async function onRequestGet(context) {
 
   try {
     const workerRes = await fetch(
-      workerUrl + "/get-token?file=" + encodeURIComponent(cleanFile),
+      workerUrl + "/get-token?file=" + encodeURIComponent(privateB2Path),
       {
         method: "GET",
         cache: "no-store",
