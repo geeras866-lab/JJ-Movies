@@ -30,15 +30,13 @@ async function getActiveWorkerUrl(env) {
           return activeUrl.replace(/\/+$/, "");
         }
       }
-    } catch (_) {
-      // Fallback to env.STREAM_WORKER_URL below
-    }
+    } catch (_) {}
   }
 
   return String(env.STREAM_WORKER_URL || "").trim().replace(/\/+$/, "");
 }
 
-async function resolveStreamPathById(env, id, type = "", server = "1") {
+async function resolveStreamPathById(env, id, episodeId, server) {
   const sbUrl = String(
     env.SUPABASE_URL || env.APP_SUPABASE_URL || env.VAULT_SUPABASE_URL || env.MAIN_SB_URL || ""
   ).trim().replace(/\/+$/, "");
@@ -46,7 +44,7 @@ async function resolveStreamPathById(env, id, type = "", server = "1") {
     env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || env.VAULT_SERVICE_KEY || env.MAIN_SB_KEY || ""
   ).trim();
 
-  if (!sbUrl || !sbKey || !id) return "";
+  if (!sbUrl || !sbKey) return "";
 
   const headers = {
     apikey: sbKey,
@@ -55,35 +53,40 @@ async function resolveStreamPathById(env, id, type = "", server = "1") {
   };
 
   const slot = server === "2" ? "stream_url_2" : "stream_url_1";
-  const cleanType = String(type || "").toLowerCase();
 
-  // Check order based on type (supports movies, movie_versions, episodes)
-  const checks = [];
-  if (cleanType === "episode") {
-    checks.push({ table: "episodes", select: "stream_url_1,stream_url_2" });
-  } else if (cleanType === "version") {
-    checks.push({ table: "movie_versions", select: "viewing_url" });
-  } else {
-    checks.push({ table: "movies", select: "stream_url_1,stream_url_2" });
-    checks.push({ table: "movie_versions", select: "viewing_url" });
-    checks.push({ table: "episodes", select: "stream_url_1,stream_url_2" });
-  }
-
-  for (const c of checks) {
+  // 1. Episode ID unte direct ga episodes table check cheyyi
+  if (episodeId) {
     try {
       const res = await fetch(
-        `${sbUrl}/rest/v1/${c.table}?select=${c.select}&id=eq.${encodeURIComponent(id)}&limit=1`,
+        `${sbUrl}/rest/v1/episodes?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(episodeId)}&limit=1`,
         { cache: "no-store", headers }
       );
-      if (!res.ok) continue;
-      const rows = await res.json();
-      const row = rows && rows[0];
-      if (!row) continue;
+      if (res.ok) {
+        const rows = await res.json();
+        const row = rows && rows[0];
+        if (row) {
+          const found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
+          if (found) return found;
+        }
+      }
+    } catch (_) {}
+  }
 
-      const found = String(
-        row.viewing_url || row[slot] || row.stream_url_1 || row.stream_url_2 || ""
-      ).trim();
-      if (found) return found;
+  // 2. Movie ID unte movies table check cheyyi
+  if (id) {
+    try {
+      const res = await fetch(
+        `${sbUrl}/rest/v1/movies?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(id)}&limit=1`,
+        { cache: "no-store", headers }
+      );
+      if (res.ok) {
+        const rows = await res.json();
+        const row = rows && rows[0];
+        if (row) {
+          const found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
+          if (found) return found;
+        }
+      }
     } catch (_) {}
   }
 
@@ -94,17 +97,15 @@ export async function onRequestGet(context) {
   const { env, request } = context;
   const url = new URL(request.url);
   const id = String(url.searchParams.get("id") || "").trim();
-  const type = String(url.searchParams.get("type") || "").trim();
+  const episodeId = String(url.searchParams.get("episode_id") || "").trim();
   const server = String(url.searchParams.get("server") || "1").trim();
 
   let file = "";
 
-  // 1. Prefer secure server-side lookup by ID (hides b2_x & filename from browser Payload)
-  if (id) {
-    file = await resolveStreamPathById(env, id, type, server);
+  if (episodeId || id) {
+    file = await resolveStreamPathById(env, id, episodeId, server);
   }
 
-  // Fallback only if ID lookup didn't find anything
   if (!file) {
     const rawFile = url.searchParams.get("file") || url.searchParams.get("ref") || "";
     file = rawFile.trim();
@@ -113,21 +114,15 @@ export async function onRequestGet(context) {
   if (!file) {
     return new Response(JSON.stringify({ error: "Stream not found" }), {
       status: 404,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store"
-      }
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
     });
   }
 
-  // 2. External links (Filemoon, etc.) -> Return directly without blocking
+  // Filemoon / External HTTP URLs -> Direct ga return cheyyi (Block avvadu)
   if (/^https?:\/\//i.test(file)) {
     return new Response(JSON.stringify({ url: file, type: "external" }), {
       status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store"
-      }
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
     });
   }
 
@@ -137,18 +132,8 @@ export async function onRequestGet(context) {
 
   if (!secret || !workerUrl) {
     return new Response(
-      JSON.stringify({
-        error: "Stream config missing",
-        hasSecret: Boolean(secret),
-        hasWorkerUrl: Boolean(workerUrl)
-      }),
-      {
-        status: 500,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store"
-        }
-      }
+      JSON.stringify({ error: "Stream config missing" }),
+      { status: 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
     );
   }
 
@@ -170,39 +155,18 @@ export async function onRequestGet(context) {
     if (!workerRes.ok || !data || !data.url) {
       return new Response(
         JSON.stringify({ error: (data && data.error) || "Token generation failed" }),
-        {
-          status: workerRes.status || 500,
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store"
-          }
-        }
+        { status: workerRes.status || 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
       );
     }
 
     return new Response(
       JSON.stringify({ url: data.url, expiresAt: data.expiresAt }),
-      {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store"
-        }
-      }
+      { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
     );
   } catch (err) {
     return new Response(
-      JSON.stringify({
-        error: "Failed to reach stream worker",
-        details: err && err.message ? err.message : String(err)
-      }),
-      {
-        status: 502,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store"
-        }
-      }
+      JSON.stringify({ error: "Failed to reach stream worker" }),
+      { status: 502, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
     );
   }
 }
