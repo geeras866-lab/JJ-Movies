@@ -51,6 +51,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private static final int[] SUB_SIZE_VALUES = { 22, 16, 13, 10 };
     private static final String[] SUB_SIZE_LABELS = { "Small", "Normal", "Large", "XL" };
 
+    private static final float[] SPEED_VALUES = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
+    private static final String[] SPEED_LABELS = { "0.75x", "1x", "1.25x", "1.5x", "2x" };
+
     private LibVLC libVLC;
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
@@ -67,6 +70,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String movieDisplayTitle = "JJ Movies";
     private String resumePrefsKey = "";
     private int currentSubFontSize = 16;
+    private int speedIndex = 1; // 1.0f default
     private boolean isUserSeeking = false;
     private boolean controlsVisible = true;
     private boolean isLocked = false;
@@ -197,6 +201,21 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(1, maxVolume / 3), 0);
             }
         } catch (Exception ignored) {}
+    }
+
+    private void applyPlaybackSpeed() {
+        if (mediaPlayer == null) return;
+        float rate = SPEED_VALUES[speedIndex];
+        try {
+            mediaPlayer.setRate(rate);
+        } catch (Exception ignored) {}
+        showGestureHud("⚡ Speed: " + SPEED_LABELS[speedIndex]);
+        scheduleHideControls();
+    }
+
+    private void cyclePlaybackSpeed() {
+        speedIndex = (speedIndex + 1) % SPEED_VALUES.length;
+        applyPlaybackSpeed();
     }
 
     private String cleanRipperTags(String raw) {
@@ -414,6 +433,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             if (event.type == MediaPlayer.Event.Playing) {
                 hideBrandOverlay();
                 ensureMusicAudioHealthy();
+                if (speedIndex != 1) {
+                    try { mediaPlayer.setRate(SPEED_VALUES[speedIndex]); } catch (Exception ignored) {}
+                }
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
                 if (!restored[0]) {
                     restored[0] = true;
@@ -619,7 +641,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
             btnRotate.setOnLongClickListener(v -> { manualFlipOrientation(); return true; });
         }
         if (btnPlayPause != null) btnPlayPause.setOnClickListener(v -> { togglePlayPause(); scheduleHideControls(); });
-        if (btnAspect != null) btnAspect.setOnClickListener(v -> cycleAspectRatio());
+        if (btnAspect != null) {
+            btnAspect.setOnClickListener(v -> cycleAspectRatio());
+            btnAspect.setOnLongClickListener(v -> { cyclePlaybackSpeed(); return true; });
+        }
         if (btnLock != null) btnLock.setOnClickListener(v -> lockScreen());
         if (btnUnlock != null) btnUnlock.setOnClickListener(v -> unlockScreen());
 
@@ -952,6 +977,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             mediaPlayer.detachViews();
             mediaPlayer.attachViews(videoLayout, null, false, false);
             mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
+            if (speedIndex != 1) {
+                mediaPlayer.setRate(SPEED_VALUES[speedIndex]);
+            }
             if (resumePos > 3000L && Math.abs(mediaPlayer.getTime() - resumePos) > 4000L) {
                 mediaPlayer.setTime(resumePos);
             }
