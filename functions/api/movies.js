@@ -1,3 +1,27 @@
+function isPrivateStreamRef(rawUrl) {
+  const val = String(rawUrl || "").trim();
+  if (!val) return false;
+  if (/^https?:\/\/b2_[a-zA-Z0-9_-]+\//i.test(val)) return true;
+  if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) return true;
+  if (!/^https?:\/\//i.test(val)) return true;
+  return false;
+}
+
+function sanitizeStreamList(rows) {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map((row) => {
+    if (!row || typeof row !== "object") return row;
+    const copy = { ...row };
+    if (copy.stream_url_1 && isPrivateStreamRef(copy.stream_url_1)) {
+      copy.stream_url_1 = "stream/hd";
+    }
+    if (copy.stream_url_2 && isPrivateStreamRef(copy.stream_url_2)) {
+      copy.stream_url_2 = "stream/hd";
+    }
+    return copy;
+  });
+}
+
 export async function onRequestGet(context) {
   const { env, request } = context;
   const url = new URL(request.url);
@@ -45,8 +69,20 @@ export async function onRequestGet(context) {
     }
 
     const res = await fetch(endpoint, { headers });
-    const data = await res.text();
 
+    if (res.ok && (type === "movies" || type === "episodes")) {
+      const json = await res.json();
+      const safeData = sanitizeStreamList(json);
+      return new Response(JSON.stringify(safeData), {
+        status: res.status,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=60"
+        }
+      });
+    }
+
+    const data = await res.text();
     return new Response(data, {
       status: res.status,
       headers: {
