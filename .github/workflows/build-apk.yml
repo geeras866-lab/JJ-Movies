@@ -36,6 +36,8 @@ jobs:
           node-version: '20'
 
       - name: 📦 Prepare Web Assets & Inject APK Version
+        env:
+          APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
         run: |
           mkdir -p www
           cp index.html app.js style.css www/
@@ -45,8 +47,7 @@ jobs:
           if [ -f tv.js ]; then cp tv.js www/; fi
           if [ -f tv.css ]; then cp tv.css www/; fi
 
-          APP_VER="${{ github.event.inputs.app_version || '1.0.0' }}"
-          node -e 'const fs=require("fs");const v=process.argv[1];const p="www/app.js";fs.writeFileSync(p,"window.JJ_BUILD_VERSION = \""+v+"\";\n"+fs.readFileSync(p,"utf8"));' "$APP_VER"
+          node -e 'const fs = require("fs"); const p = "www/app.js"; const ver = process.env.APP_VER || "1.0.0"; const cur = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, "window.JJ_BUILD_VERSION = " + JSON.stringify(ver) + ";\n" + cur);'
 
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/screen-orientation
