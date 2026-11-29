@@ -45,8 +45,8 @@ jobs:
           if [ -f tv.js ]; then cp tv.js www/; fi
           if [ -f tv.css ]; then cp tv.css www/; fi
 
-          VER="${{ github.event.inputs.app_version || '1.0.0' }}"
-          sed -i "1s/^/window.JJ_BUILD_VERSION = '${VER}';\n/" www/app.js
+          APP_VER="${{ github.event.inputs.app_version || '1.0.0' }}"
+          node -e 'const fs=require("fs");const v=process.argv[1];const p="www/app.js";fs.writeFileSync(p,"window.JJ_BUILD_VERSION = \""+v+"\";\n"+fs.readFileSync(p,"utf8"));' "$APP_VER"
 
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/screen-orientation
