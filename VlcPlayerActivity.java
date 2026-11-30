@@ -1,26 +1,42 @@
-package com.jjmovies.tv;
+package com.jjmovies.app;
 
+import android.app.AlertDialog;
+import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.view.GestureDetector;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
+
 import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
+
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -29,29 +45,49 @@ public class VlcPlayerActivity extends AppCompatActivity {
     public static final String EXTRA_VIDEO_URL = "video_url";
     public static final String EXTRA_VIDEO_TITLE = "video_title";
 
+    private static final String PREFS_NAME = "jj_vlc_prefs";
+    private static final String KEY_SUB_SIZE = "sub_rel_fontsize";
+
+    private static final int[] SUB_SIZE_VALUES = { 22, 16, 13, 10 };
+    private static final String[] SUB_SIZE_LABELS = { "Small", "Normal", "Large", "XL" };
+
+    private static final float[] SPEED_VALUES = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
+    private static final String[] SPEED_LABELS = { "0.75x", "1x", "1.25x", "1.5x", "2x" };
+
     private LibVLC libVLC;
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
-    private RelativeLayout controlsOverlay, tracksOverlay;
-    private LinearLayout loadingBox, audioTracksContainer, subtitleTracksContainer;
-    private SeekBar seekBar, subtitleSizeSeekBar;
-    private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal;
-    private ImageButton btnPlayPause, btnTracks;
-
-    private String rawVideoUrl = "";
-    private String movieDisplayTitle = "JJ Movies TV";
-    private int subtitleSizeIndex = 1;
-    private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
-    private final String[] subRelValues = { "24", "18", "14", "10" };
+    private RelativeLayout controlsOverlay;
+    private LinearLayout loadingBrandContainer;
+    private TextView tvLoadingSub, tvGestureHud;
+    private SeekBar seekBar;
+    private TextView tvCurrentTime, tvTotalTime, tvTitle;
+    private ImageButton btnPlayPause, btnUnlock, btnRotate;
+    private AudioManager audioManager;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private String safeVideoUrl = "";
+    private String movieDisplayTitle = "JJ Movies";
+    private String resumePrefsKey = "";
+    private int currentSubFontSize = 16;
+    private int speedIndex = 1; // 1.0f default
     private boolean isUserSeeking = false;
     private boolean controlsVisible = true;
+    private boolean isLocked = false;
+    private boolean isOrientationLocked = false;
+    private boolean pausedByLifecycle = false;
+    private boolean isActivityFinished = false;
+    private long lastSavedPositionMs = 0L;
+    private int lastAudioTrackId = Integer.MIN_VALUE;
+    private int lastSpuTrackId = Integer.MIN_VALUE;
     private int aspectMode = 0;
 
-    private int dpadSeekStreak = 0;
-    private int lastSeekKeyCode = 0;
-    private long lastSeekEventMs = 0L;
+    private float touchStartX = 0f;
+    private float touchStartY = 0f;
+    private int gestureMode = 0;
+    private float startBrightness = 0.5f;
+    private int startVolume = 0;
+    private int maxVolume = 15;
 
     private final MediaPlayer.ScaleType[] scaleTypes = {
         MediaPlayer.ScaleType.SURFACE_BEST_FIT,
@@ -62,10 +98,27 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private final String[] scaleNames = { "Best Fit", "Fill Screen", "Zoom / Crop", "16:9" };
 
     private final Runnable hideControlsRunnable = () -> {
-        if (controlsOverlay != null && mediaPlayer != null && mediaPlayer.isPlaying() && !isTracksOpen()) {
+        if (controlsOverlay != null && mediaPlayer != null && mediaPlayer.isPlaying()) {
             controlsOverlay.setVisibility(View.GONE);
             controlsVisible = false;
             hideSystemUi();
+        }
+    };
+
+    private final Runnable hideUnlockRunnable = () -> {
+        if (btnUnlock != null) {
+            btnUnlock.setVisibility(View.GONE);
+            hideSystemUi();
+        }
+    };
+
+    private final Runnable hideHudRunnable = () -> {
+        if (tvGestureHud != null) tvGestureHud.setVisibility(View.GONE);
+    };
+
+    private final Runnable hideBrandAfterSeekRunnable = () -> {
+        if (loadingBrandContainer != null && mediaPlayer != null && mediaPlayer.isPlaying()) {
+            loadingBrandContainer.setVisibility(View.GONE);
         }
     };
 
@@ -81,52 +134,88 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     tvCurrentTime.setText(formatTime(current));
                     tvTotalTime.setText(formatTime(total));
                 }
+                if (current > 3000L && (total <= 0L || current < total - 8000L)) {
+                    saveWatchPosition(current, total);
+                }
             }
             handler.postDelayed(this, 500);
         }
     };
 
-    private boolean isTracksOpen() {
-        return tracksOverlay != null && tracksOverlay.getVisibility() == View.VISIBLE;
+    private String buildResumeKey(String title) {
+        String base = (title != null ? title.trim().toLowerCase(Locale.US) : "jj_movies")
+                .replaceAll("[^a-z0-9]+", "_");
+        if (base.length() > 60) base = base.substring(0, 60);
+        if (base.isEmpty()) base = "jj_movies";
+        return "resume_ms_" + base;
     }
 
-    private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        );
-    }
-
-    private void showControls() {
-        if (controlsOverlay != null) {
-            controlsOverlay.setVisibility(View.VISIBLE);
-            controlsVisible = true;
-            if (!isTracksOpen() && btnPlayPause != null && getCurrentFocus() == null) {
-                btnPlayPause.requestFocus();
-            }
+    private void saveWatchPosition(long currentMs, long totalMs) {
+        if (resumePrefsKey.isEmpty() || currentMs < 3000L) return;
+        if (totalMs > 15000L && currentMs >= totalMs - 8000L) {
+            clearWatchPosition();
+            return;
         }
+        lastSavedPositionMs = currentMs;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putLong(resumePrefsKey, currentMs)
+                .apply();
+    }
+
+    private long getSavedWatchPosition() {
+        if (resumePrefsKey.isEmpty()) return 0L;
+        long saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getLong(resumePrefsKey, 0L);
+        return Math.max(saved, lastSavedPositionMs);
+    }
+
+    private void clearWatchPosition() {
+        lastSavedPositionMs = 0L;
+        if (!resumePrefsKey.isEmpty()) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .remove(resumePrefsKey)
+                    .apply();
+        }
+    }
+
+    private void snapshotCurrentPlaybackState() {
+        if (mediaPlayer != null) {
+            long cur = mediaPlayer.getTime();
+            long len = mediaPlayer.getLength();
+            if (cur > 3000L) {
+                saveWatchPosition(cur, len);
+            }
+            int aTrack = mediaPlayer.getAudioTrack();
+            int sTrack = mediaPlayer.getSpuTrack();
+            if (aTrack != -1 && aTrack != Integer.MIN_VALUE) lastAudioTrackId = aTrack;
+            if (sTrack != Integer.MIN_VALUE) lastSpuTrackId = sTrack;
+        }
+    }
+
+    private void ensureMusicAudioHealthy() {
+        if (audioManager == null) return;
+        try {
+            int curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (curVol <= 0 && maxVolume > 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(1, maxVolume / 3), 0);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void applyPlaybackSpeed() {
+        if (mediaPlayer == null) return;
+        float rate = SPEED_VALUES[speedIndex];
+        try {
+            mediaPlayer.setRate(rate);
+        } catch (Exception ignored) {}
+        showGestureHud("⚡ Speed: " + SPEED_LABELS[speedIndex]);
         scheduleHideControls();
     }
 
-    private void scheduleHideControls() {
-        handler.removeCallbacks(hideControlsRunnable);
-        handler.postDelayed(hideControlsRunnable, 4500);
-    }
-
-    private String formatTime(long ms) {
-        if (ms <= 0) return "0:00";
-        long totalSec = ms / 1000;
-        long hours = totalSec / 3600;
-        long mins = (totalSec % 3600) / 60;
-        long secs = totalSec % 60;
-        if (hours > 0) {
-            return String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs);
-        }
-        return String.format(Locale.US, "%d:%02d", mins, secs);
+    private void cyclePlaybackSpeed() {
+        speedIndex = (speedIndex + 1) % SPEED_VALUES.length;
+        applyPlaybackSpeed();
     }
 
     private String cleanRipperTags(String raw) {
@@ -142,128 +231,430 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return s;
     }
 
-    private String formatAudioTrackLabel(String raw, int fallbackNum) {
-        String cleaned = cleanRipperTags(raw);
-        cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
-        if (cleaned.isEmpty()) {
-            cleaned = "Audio " + fallbackNum;
-        }
-        return "JJ - " + cleaned;
-    }
-
-    private String formatSubtitleTrackLabel(String raw, int fallbackNum) {
-        String cleaned = cleanRipperTags(raw);
+    private String formatTrackLabel(MediaPlayer.TrackDescription tr, boolean isAudio, int fallbackNum) {
+        if (tr.id == -1) return "Disable track";
+        String cleaned = cleanRipperTags(tr.name);
         cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
         String safeMovie = movieDisplayTitle != null ? movieDisplayTitle.trim() : "Movie";
         if (!safeMovie.isEmpty() && cleaned.toLowerCase(Locale.US).startsWith(safeMovie.toLowerCase(Locale.US))) {
             cleaned = cleaned.substring(safeMovie.length()).replaceAll("^[\\s\\-:|]+", "").trim();
         }
         if (cleaned.isEmpty()) {
-            return "JJ - " + safeMovie;
+            return isAudio
+                    ? ("JJ - " + safeMovie + " - Audio " + fallbackNum)
+                    : ("JJ - " + safeMovie + " - Subtitle " + fallbackNum);
         }
         return "JJ - " + safeMovie + " - " + cleaned;
+    }
+
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        );
+    }
+
+    private void showBrandOverlay(String subText, boolean autoHide) {
+        if (loadingBrandContainer == null) return;
+        if (tvLoadingSub != null && subText != null) tvLoadingSub.setText(subText);
+        loadingBrandContainer.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideBrandAfterSeekRunnable);
+        if (autoHide) handler.postDelayed(hideBrandAfterSeekRunnable, 1200);
+    }
+
+    private void hideBrandOverlay() {
+        if (loadingBrandContainer != null) loadingBrandContainer.setVisibility(View.GONE);
+    }
+
+    private void showGestureHud(String text) {
+        if (tvGestureHud == null) return;
+        tvGestureHud.setText(text);
+        tvGestureHud.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideHudRunnable);
+        handler.postDelayed(hideHudRunnable, 1000);
+    }
+
+    private void showControls() {
+        if (isLocked) return;
+        if (controlsOverlay != null) {
+            controlsOverlay.setVisibility(View.VISIBLE);
+            controlsVisible = true;
+        }
+        scheduleHideControls();
+    }
+
+    private void toggleControls() {
+        if (isLocked) {
+            if (btnUnlock != null) {
+                btnUnlock.setVisibility(View.VISIBLE);
+                handler.removeCallbacks(hideUnlockRunnable);
+                handler.postDelayed(hideUnlockRunnable, 3000);
+            }
+            return;
+        }
+        if (controlsVisible) {
+            handler.removeCallbacks(hideControlsRunnable);
+            controlsOverlay.setVisibility(View.GONE);
+            controlsVisible = false;
+            hideSystemUi();
+        } else {
+            showControls();
+        }
+    }
+
+    private void lockScreen() {
+        isLocked = true;
+        handler.removeCallbacks(hideControlsRunnable);
+        if (controlsOverlay != null) {
+            controlsOverlay.setVisibility(View.GONE);
+            controlsVisible = false;
+        }
+        if (btnUnlock != null) {
+            btnUnlock.setVisibility(View.VISIBLE);
+            handler.removeCallbacks(hideUnlockRunnable);
+            handler.postDelayed(hideUnlockRunnable, 3000);
+        }
+        hideSystemUi();
+        Toast.makeText(this, "Screen Locked", Toast.LENGTH_SHORT).show();
+    }
+
+    private void unlockScreen() {
+        isLocked = false;
+        handler.removeCallbacks(hideUnlockRunnable);
+        if (btnUnlock != null) btnUnlock.setVisibility(View.GONE);
+        showControls();
+        Toast.makeText(this, "Screen Unlocked", Toast.LENGTH_SHORT).show();
+    }
+
+    private void toggleOrientationLock() {
+        if (!isOrientationLocked) {
+            isOrientationLocked = true;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+            if (btnRotate != null) btnRotate.setImageResource(R.drawable.ic_vlc_orient_lock);
+            showGestureHud("Orientation Locked");
+        } else {
+            isOrientationLocked = false;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+            if (btnRotate != null) btnRotate.setImageResource(R.drawable.ic_vlc_rotate);
+            showGestureHud("Auto-Rotate");
+        }
+        scheduleHideControls();
+    }
+
+    private void manualFlipOrientation() {
+        int current = getResources().getConfiguration().orientation;
+        isOrientationLocked = true;
+        if (current == Configuration.ORIENTATION_LANDSCAPE) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            showGestureHud("Portrait Locked");
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            showGestureHud("Landscape Locked");
+        }
+        if (btnRotate != null) btnRotate.setImageResource(R.drawable.ic_vlc_orient_lock);
+        scheduleHideControls();
+    }
+
+    private void cycleAspectRatio() {
+        if (mediaPlayer == null) return;
+        aspectMode = (aspectMode + 1) % scaleTypes.length;
+        mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
+        showGestureHud(scaleNames[aspectMode]);
+        scheduleHideControls();
+    }
+
+    private void scheduleHideControls() {
+        handler.removeCallbacks(hideControlsRunnable);
+        handler.postDelayed(hideControlsRunnable, 4000);
+    }
+
+    private String formatTime(long ms) {
+        if (ms <= 0) return "0:00";
+        long totalSec = ms / 1000;
+        long hours = totalSec / 3600;
+        long mins = (totalSec % 3600) / 60;
+        long secs = totalSec % 60;
+        if (hours > 0) return String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs);
+        return String.format(Locale.US, "%d:%02d", mins, secs);
+    }
+
+    private float getCurrentBrightness() {
+        float b = getWindow().getAttributes().screenBrightness;
+        if (b >= 0f) return b;
+        try {
+            int sys = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
+            return Math.max(0.05f, Math.min(1f, sys / 255f));
+        } catch (Exception e) {
+            return 0.5f;
+        }
+    }
+
+    private int getCurrentSubSizeIndex() {
+        for (int i = 0; i < SUB_SIZE_VALUES.length; i++) {
+            if (SUB_SIZE_VALUES[i] == currentSubFontSize) return i;
+        }
+        return 1;
+    }
+
+    private void initVlcPlayer(long resumePositionMs, int restoreAudioId, int restoreSpuId) {
+        if (mediaPlayer != null) {
+            try { mediaPlayer.stop(); } catch (Exception ignored) {}
+            try { mediaPlayer.detachViews(); } catch (Exception ignored) {}
+            try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer = null;
+        }
+        if (libVLC != null) {
+            try { libVLC.release(); } catch (Exception ignored) {}
+            libVLC = null;
+        }
+
+        ArrayList<String> options = new ArrayList<>();
+        options.add("--audio-time-stretch");
+        options.add("--network-caching=3000");
+        options.add("--file-caching=1500");
+        options.add("--live-caching=3000");
+        options.add("--http-reconnect");
+        options.add("--freetype-rel-fontsize=" + currentSubFontSize);
+        options.add("--sub-margin=45");
+
+        libVLC = new LibVLC(this, options);
+        mediaPlayer = new MediaPlayer(libVLC);
+        mediaPlayer.attachViews(videoLayout, null, false, false);
+        mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
+
+        final boolean[] restored = { false };
+
+        mediaPlayer.setEventListener(event -> runOnUiThread(() -> {
+            if (isActivityFinished || mediaPlayer == null) return;
+            if (event.type == MediaPlayer.Event.Playing) {
+                hideBrandOverlay();
+                ensureMusicAudioHealthy();
+                if (speedIndex != 1) {
+                    try { mediaPlayer.setRate(SPEED_VALUES[speedIndex]); } catch (Exception ignored) {}
+                }
+                if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                if (!restored[0]) {
+                    restored[0] = true;
+                    if (resumePositionMs > 3000L) {
+                        mediaPlayer.setTime(resumePositionMs);
+                        showBrandOverlay("▶ Resuming at " + formatTime(resumePositionMs), true);
+                    }
+                    handler.postDelayed(() -> {
+                        if (mediaPlayer != null) {
+                            if (restoreAudioId != Integer.MIN_VALUE && restoreAudioId != -1) {
+                                mediaPlayer.setAudioTrack(restoreAudioId);
+                            } else if (mediaPlayer.getAudioTrack() == -1) {
+                                MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
+                                if (aTracks != null) {
+                                    for (MediaPlayer.TrackDescription tr : aTracks) {
+                                        if (tr.id != -1) {
+                                            mediaPlayer.setAudioTrack(tr.id);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if (restoreSpuId != Integer.MIN_VALUE) {
+                                mediaPlayer.setSpuTrack(restoreSpuId);
+                            }
+                        }
+                    }, 600);
+                }
+                scheduleHideControls();
+            } else if (event.type == MediaPlayer.Event.Paused) {
+                snapshotCurrentPlaybackState();
+                if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
+                showControls();
+            } else if (event.type == MediaPlayer.Event.Buffering) {
+                float pct = event.getBuffering();
+                if (pct >= 100f) {
+                    hideBrandOverlay();
+                    ensureMusicAudioHealthy();
+                } else {
+                    showBrandOverlay("Buffering " + Math.round(pct) + "%", false);
+                }
+            } else if (event.type == MediaPlayer.Event.EndReached) {
+                clearWatchPosition();
+                if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
+                showControls();
+            } else if (event.type == MediaPlayer.Event.EncounteredError) {
+                snapshotCurrentPlaybackState();
+                hideBrandOverlay();
+                Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+            }
+        }));
+
+        Media media = new Media(libVLC, Uri.parse(safeVideoUrl));
+        media.setHWDecoderEnabled(true, true);
+        media.addOption(":network-caching=3000");
+        media.addOption(":http-reconnect");
+        media.addOption(":freetype-rel-fontsize=" + currentSubFontSize);
+        media.addOption(":http-user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+        mediaPlayer.setMedia(media);
+        media.release();
+
+        showBrandOverlay(resumePositionMs > 3000L ? ("Resuming " + formatTime(resumePositionMs) + "...") : "Loading...", false);
+        mediaPlayer.play();
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         hideSystemUi();
         setContentView(R.layout.activity_vlc_player);
 
-        rawVideoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
-        if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
-            rawVideoUrl = getIntent().getStringExtra("VIDEO_URL");
-        }
-        String titleExtra = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
-        if (titleExtra == null || titleExtra.trim().isEmpty()) {
-            titleExtra = getIntent().getStringExtra("VIDEO_TITLE");
-        }
-        if (titleExtra != null && !titleExtra.trim().isEmpty()) {
-            movieDisplayTitle = titleExtra.trim();
-        }
-        if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
+        String videoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
+        String videoTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
+        if (videoUrl == null || videoUrl.trim().isEmpty()) {
             Toast.makeText(this, "Invalid video URL", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
+        if (videoTitle != null && !videoTitle.trim().isEmpty()) {
+            movieDisplayTitle = videoTitle.trim();
+        }
+        resumePrefsKey = buildResumeKey(movieDisplayTitle);
 
-        SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
-        subtitleSizeIndex = Math.max(0, Math.min(3, prefs.getInt("sub_size_idx", 1)));
+        safeVideoUrl = videoUrl.trim()
+                .replace(" ", "%20")
+                .replace("(", "%28")
+                .replace(")", "%29");
 
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        currentSubFontSize = prefs.getInt(KEY_SUB_SIZE, 16);
+
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager != null) {
+            maxVolume = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        }
+
+        RelativeLayout root = findViewById(R.id.vlc_root);
         videoLayout = findViewById(R.id.vlc_video_layout);
         controlsOverlay = findViewById(R.id.controls_overlay);
-        tracksOverlay = findViewById(R.id.tracks_overlay);
-        loadingBox = findViewById(R.id.vlc_loading_box);
-        tvBufferingText = findViewById(R.id.tv_buffering_text);
+        loadingBrandContainer = findViewById(R.id.loading_brand_container);
+        tvLoadingSub = findViewById(R.id.tv_loading_sub);
+        tvGestureHud = findViewById(R.id.tv_gesture_hud);
         seekBar = findViewById(R.id.vlc_seekbar);
         tvCurrentTime = findViewById(R.id.tv_current_time);
         tvTotalTime = findViewById(R.id.tv_total_time);
         tvTitle = findViewById(R.id.tv_video_title);
         btnPlayPause = findViewById(R.id.btn_play_pause);
-        btnTracks = findViewById(R.id.btn_tracks);
-        audioTracksContainer = findViewById(R.id.audio_tracks_container);
-        subtitleTracksContainer = findViewById(R.id.subtitle_tracks_container);
-        tvSubtitleSizeVal = findViewById(R.id.tv_subtitle_size_val);
-        subtitleSizeSeekBar = findViewById(R.id.subtitle_size_seekbar);
+        btnUnlock = findViewById(R.id.btn_unlock);
+        btnRotate = findViewById(R.id.btn_rotate);
 
         ImageButton btnBack = findViewById(R.id.btn_back);
+        ImageButton btnTracks = findViewById(R.id.btn_tracks);
         ImageButton btnAspect = findViewById(R.id.btn_aspect);
+        ImageButton btnLock = findViewById(R.id.btn_lock);
 
-        if (tvTitle != null) tvTitle.setText(movieDisplayTitle);
-        if (tvSubtitleSizeVal != null) tvSubtitleSizeVal.setText(subSizeLabels[subtitleSizeIndex]);
-        if (subtitleSizeSeekBar != null) subtitleSizeSeekBar.setProgress(subtitleSizeIndex);
+        if (tvTitle != null) {
+            tvTitle.setText(movieDisplayTitle);
+        }
 
-        initVlcEngine(0L);
+        GestureDetector gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                toggleControls();
+                return true;
+            }
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                if (isLocked) return true;
+                int width = root.getWidth();
+                if (e.getX() < width / 2f) {
+                    seekBy(-10000L);
+                    showBrandOverlay("⏪ -10s", true);
+                } else {
+                    seekBy(10000L);
+                    showBrandOverlay("⏩ +10s", true);
+                }
+                return true;
+            }
+        });
+
+        float swipeThreshold = 24f * getResources().getDisplayMetrics().density;
+
+        View.OnTouchListener touchListener = (v, event) -> {
+            gestureDetector.onTouchEvent(event);
+            if (isLocked) return true;
+
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                touchStartX = event.getX();
+                touchStartY = event.getY();
+                gestureMode = 0;
+                startBrightness = getCurrentBrightness();
+                if (audioManager != null) {
+                    startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                float dx = event.getX() - touchStartX;
+                float dy = touchStartY - event.getY();
+                if (gestureMode == 0 && Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
+                    int w = Math.max(1, root.getWidth());
+                    gestureMode = (touchStartX < w / 2f) ? 1 : 2;
+                }
+                int h = Math.max(1, root.getHeight());
+                if (gestureMode == 1) {
+                    float delta = dy / (h * 0.65f);
+                    float newB = Math.max(0.02f, Math.min(1.0f, startBrightness + delta));
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = newB;
+                    getWindow().setAttributes(lp);
+                    showGestureHud("☀ Brightness: " + Math.round(newB * 100) + "%");
+                } else if (gestureMode == 2 && audioManager != null) {
+                    float delta = dy / (h * 0.65f);
+                    int newVol = Math.max(0, Math.min(maxVolume, Math.round(startVolume + delta * maxVolume)));
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0);
+                    int pct = Math.round((newVol * 100f) / maxVolume);
+                    showGestureHud("🔊 Volume: " + pct + "%");
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                gestureMode = 0;
+            }
+            return true;
+        };
+
+        root.setOnTouchListener(touchListener);
+        controlsOverlay.setOnTouchListener(touchListener);
+
+        long savedPos = getSavedWatchPosition();
+        initVlcPlayer(savedPos, Integer.MIN_VALUE, Integer.MIN_VALUE);
+
         handler.post(progressUpdater);
         scheduleHideControls();
 
-        if (btnBack != null) btnBack.setOnClickListener(v -> finish());
-        if (btnTracks != null) btnTracks.setOnClickListener(v -> openTracksPanel());
-        if (tracksOverlay != null) tracksOverlay.setOnClickListener(v -> closeTracksPanel());
-        if (btnPlayPause != null) {
-            btnPlayPause.setOnClickListener(v -> { togglePlayPause(); scheduleHideControls(); });
-            btnPlayPause.requestFocus();
+        if (btnBack != null) btnBack.setOnClickListener(v -> {
+            snapshotCurrentPlaybackState();
+            finish();
+        });
+        if (btnTracks != null) btnTracks.setOnClickListener(v -> { showControls(); showSideBySideTracksDialog(); });
+        if (btnRotate != null) {
+            btnRotate.setImageResource(R.drawable.ic_vlc_rotate);
+            btnRotate.setOnClickListener(v -> toggleOrientationLock());
+            btnRotate.setOnLongClickListener(v -> { manualFlipOrientation(); return true; });
         }
+        if (btnPlayPause != null) btnPlayPause.setOnClickListener(v -> { togglePlayPause(); scheduleHideControls(); });
         if (btnAspect != null) {
-            btnAspect.setOnClickListener(v -> {
-                aspectMode = (aspectMode + 1) % scaleTypes.length;
-                if (mediaPlayer != null) mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
-                Toast.makeText(this, scaleNames[aspectMode], Toast.LENGTH_SHORT).show();
-                scheduleHideControls();
-            });
+            btnAspect.setOnClickListener(v -> cycleAspectRatio());
+            btnAspect.setOnLongClickListener(v -> { cyclePlaybackSpeed(); return true; });
         }
-
-        if (subtitleSizeSeekBar != null) {
-            subtitleSizeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                    int idx = Math.max(0, Math.min(3, progress));
-                    if (tvSubtitleSizeVal != null) tvSubtitleSizeVal.setText(subSizeLabels[idx]);
-                }
-                @Override
-                public void onStartTrackingTouch(SeekBar sb) {}
-                @Override
-                public void onStopTrackingTouch(SeekBar sb) {
-                    int idx = Math.max(0, Math.min(3, sb.getProgress()));
-                    if (idx != subtitleSizeIndex) {
-                        subtitleSizeIndex = idx;
-                        prefs.edit().putInt("sub_size_idx", idx).apply();
-                        long pos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
-                        initVlcEngine(pos);
-                    }
-                }
-            });
-        }
+        if (btnLock != null) btnLock.setOnClickListener(v -> lockScreen());
+        if (btnUnlock != null) btnUnlock.setOnClickListener(v -> unlockScreen());
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (fromUser) {
-                    tvCurrentTime.setText(formatTime(progress));
-                    if (mediaPlayer != null && mediaPlayer.getLength() > 0) {
-                        mediaPlayer.setTime(progress);
-                    }
+                    String t = formatTime(progress);
+                    tvCurrentTime.setText(t);
+                    showBrandOverlay("Seeking " + t, false);
                 }
             }
             @Override
@@ -274,302 +665,362 @@ public class VlcPlayerActivity extends AppCompatActivity {
             @Override
             public void onStopTrackingTouch(SeekBar sb) {
                 isUserSeeking = false;
-                if (mediaPlayer != null && mediaPlayer.getLength() > 0) {
-                    mediaPlayer.setTime(sb.getProgress());
-                }
-                scheduleHideControls();
-            }
-        });
-    }
-
-    private void initVlcEngine(long resumePositionMs) {
-        int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
-        int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
-
-        if (mediaPlayer != null) {
-            mediaPlayer.stop();
-            mediaPlayer.detachViews();
-            mediaPlayer.release();
-            mediaPlayer = null;
-        }
-        if (libVLC != null) {
-            libVLC.release();
-            libVLC = null;
-        }
-
-        ArrayList<String> options = new ArrayList<>();
-        options.add("--audio-time-stretch");
-        options.add("--network-caching=3000");
-        options.add("--file-caching=1500");
-        options.add("--http-reconnect");
-        options.add("--freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
-
-        libVLC = new LibVLC(this, options);
-        mediaPlayer = new MediaPlayer(libVLC);
-        mediaPlayer.attachViews(videoLayout, null, false, false);
-
-        mediaPlayer.setEventListener(event -> runOnUiThread(() -> {
-            if (event.type == MediaPlayer.Event.Playing) {
-                loadingBox.setVisibility(View.GONE);
-                btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
-                scheduleHideControls();
-            } else if (event.type == MediaPlayer.Event.Paused) {
-                btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
-                showControls();
-            } else if (event.type == MediaPlayer.Event.Buffering) {
-                float buf = event.getBuffering();
-                if (buf >= 100f) {
-                    loadingBox.setVisibility(View.GONE);
-                } else {
-                    loadingBox.setVisibility(View.VISIBLE);
-                    if (tvBufferingText != null) {
-                        tvBufferingText.setText("Buffering " + Math.max(0, (int) buf) + "%");
-                    }
-                }
-            } else if (event.type == MediaPlayer.Event.EncounteredError) {
-                loadingBox.setVisibility(View.GONE);
-                Toast.makeText(this, "Playback error. Try Server 2.", Toast.LENGTH_LONG).show();
-            }
-        }));
-
-        String safeUrl = rawVideoUrl.trim().replace(" ", "%20").replace("(", "%28").replace(")", "%29");
-        Media media = new Media(libVLC, Uri.parse(safeUrl));
-        media.setHWDecoderEnabled(true, true);
-        media.addOption(":network-caching=3000");
-        media.addOption(":http-reconnect");
-        media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
-        media.addOption(":http-user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
-        mediaPlayer.setMedia(media);
-        media.release();
-
-        mediaPlayer.play();
-        if (resumePositionMs > 0L) {
-            handler.postDelayed(() -> {
                 if (mediaPlayer != null) {
-                    mediaPlayer.setTime(resumePositionMs);
-                    if (prevAudio != -2) mediaPlayer.setAudioTrack(prevAudio);
-                    if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
+                    mediaPlayer.setTime(sb.getProgress());
+                    saveWatchPosition(sb.getProgress(), mediaPlayer.getLength());
                 }
-            }, 450);
-        }
-    }
-
-    private void openTracksPanel() {
-        if (tracksOverlay == null) return;
-        handler.removeCallbacks(hideControlsRunnable);
-        populateTracksColumns();
-        tracksOverlay.setVisibility(View.VISIBLE);
-    }
-
-    private void closeTracksPanel() {
-        if (tracksOverlay != null) {
-            tracksOverlay.setVisibility(View.GONE);
-        }
-        if (btnTracks != null) btnTracks.requestFocus();
-        scheduleHideControls();
-    }
-
-    private TextView createTrackRowView(String label, boolean isSelected) {
-        TextView tv = new TextView(this);
-        tv.setText((isSelected ? "✓  " : "     ") + label);
-        tv.setTextColor(isSelected ? Color.WHITE : Color.parseColor("#CBD5E1"));
-        tv.setTextSize(14f);
-        tv.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
-        tv.setBackgroundResource(R.drawable.bg_track_item);
-        tv.setPadding(24, 22, 24, 22);
-        tv.setFocusable(true);
-        tv.setClickable(true);
-        return tv;
-    }
-
-    private void populateTracksColumns() {
-        if (mediaPlayer == null || audioTracksContainer == null || subtitleTracksContainer == null) return;
-
-        audioTracksContainer.removeAllViews();
-        int currentAudioId = mediaPlayer.getAudioTrack();
-        TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1);
-        audioDisable.setOnClickListener(v -> {
-            mediaPlayer.setAudioTrack(-1);
-            populateTracksColumns();
-        });
-        audioTracksContainer.addView(audioDisable);
-
-        View firstFocusTarget = audioDisable;
-        MediaPlayer.TrackDescription[] audioTracks = mediaPlayer.getAudioTracks();
-        int aIdx = 1;
-        if (audioTracks != null) {
-            for (MediaPlayer.TrackDescription td : audioTracks) {
-                if (td.id == -1) continue;
-                String cleanLabel = formatAudioTrackLabel(td.name, aIdx++);
-                boolean selected = (td.id == currentAudioId);
-                TextView row = createTrackRowView(cleanLabel, selected);
-                final int trackId = td.id;
-                row.setOnClickListener(v -> {
-                    mediaPlayer.setAudioTrack(trackId);
-                    populateTracksColumns();
-                });
-                audioTracksContainer.addView(row);
-                if (selected) firstFocusTarget = row;
+                showBrandOverlay("Seeking " + formatTime(sb.getProgress()), true);
+                scheduleHideControls();
             }
-        }
-
-        subtitleTracksContainer.removeAllViews();
-        int currentSpuId = mediaPlayer.getSpuTrack();
-        TextView subDisable = createTrackRowView("Disable", currentSpuId == -1);
-        subDisable.setOnClickListener(v -> {
-            mediaPlayer.setSpuTrack(-1);
-            populateTracksColumns();
         });
-        subtitleTracksContainer.addView(subDisable);
-
-        MediaPlayer.TrackDescription[] spuTracks = mediaPlayer.getSpuTracks();
-        int sIdx = 1;
-        if (spuTracks != null) {
-            for (MediaPlayer.TrackDescription td : spuTracks) {
-                if (td.id == -1) continue;
-                String cleanLabel = formatSubtitleTrackLabel(td.name, sIdx++);
-                boolean selected = (td.id == currentSpuId);
-                TextView row = createTrackRowView(cleanLabel, selected);
-                final int spuId = td.id;
-                row.setOnClickListener(v -> {
-                    mediaPlayer.setSpuTrack(spuId);
-                    populateTracksColumns();
-                });
-                subtitleTracksContainer.addView(row);
-            }
-        }
-
-        if (firstFocusTarget != null) {
-            firstFocusTarget.requestFocus();
-        }
     }
 
     private void togglePlayPause() {
         if (mediaPlayer == null) return;
         if (mediaPlayer.isPlaying()) {
+            snapshotCurrentPlaybackState();
             mediaPlayer.pause();
             btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
         } else {
+            ensureMusicAudioHealthy();
             mediaPlayer.play();
             btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
         }
     }
 
-    private long computeStepMs(int keyCode, KeyEvent event) {
-        long now = System.currentTimeMillis();
-        if (keyCode == lastSeekKeyCode && (now - lastSeekEventMs) < 900L) {
-            dpadSeekStreak++;
-        } else {
-            dpadSeekStreak = 1;
-        }
-        lastSeekKeyCode = keyCode;
-        lastSeekEventMs = now;
-
-        if (event.getRepeatCount() >= 5 || dpadSeekStreak >= 6) return 60000L;
-        if (event.getRepeatCount() >= 2 || dpadSeekStreak >= 3) return 30000L;
-        return 10000L;
+    private void seekBy(long deltaMs) {
+        if (mediaPlayer == null) return;
+        long target = Math.max(0L, mediaPlayer.getTime() + deltaMs);
+        mediaPlayer.setTime(target);
+        saveWatchPosition(target, mediaPlayer.getLength());
     }
 
-    private void performSeekStep(int keyCode, KeyEvent event, int direction) {
+    private void showSideBySideTracksDialog() {
         if (mediaPlayer == null) return;
-        long stepMs = computeStepMs(keyCode, event);
-        long curTime = Math.max(0L, mediaPlayer.getTime());
-        long length = mediaPlayer.getLength();
-        long target = curTime + (direction * stepMs);
-        if (target < 0L) target = 0L;
-        if (length > 0L && target > length) target = Math.max(0L, length - 2000L);
+        handler.removeCallbacks(hideControlsRunnable);
 
-        mediaPlayer.setTime(target);
-        if (length > 0L) {
-            seekBar.setMax((int) length);
-            seekBar.setProgress((int) target);
-            tvCurrentTime.setText(formatTime(target));
-            tvTotalTime.setText(formatTime(length));
+        MediaPlayer.TrackDescription[] audioTracks = mediaPlayer.getAudioTracks();
+        MediaPlayer.TrackDescription[] spuTracks = mediaPlayer.getSpuTracks();
+
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * density);
+        int itemPadV = Math.round(9 * density);
+        int itemPadH = Math.round(10 * density);
+
+        GradientDrawable dialogBg = new GradientDrawable();
+        dialogBg.setColor(Color.parseColor("#E60D0F14"));
+        dialogBg.setCornerRadius(14 * density);
+        dialogBg.setStroke(Math.round(1 * density), Color.parseColor("#2A2F3D"));
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.HORIZONTAL);
+        container.setBackground(dialogBg);
+        container.setPadding(pad, pad, pad, pad);
+
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        leftCol.setPadding(0, 0, Math.round(8 * density), 0);
+
+        TextView audioHeader = new TextView(this);
+        audioHeader.setText("Audio");
+        audioHeader.setTextColor(Color.WHITE);
+        audioHeader.setTextSize(15f);
+        audioHeader.setTypeface(null, Typeface.BOLD);
+        audioHeader.setPadding(itemPadH, Math.round(4 * density), itemPadH, Math.round(8 * density));
+        leftCol.addView(audioHeader);
+
+        ScrollView audioScroll = new ScrollView(this);
+        LinearLayout audioList = new LinearLayout(this);
+        audioList.setOrientation(LinearLayout.VERTICAL);
+
+        int currentAudioId = mediaPlayer.getAudioTrack();
+        if (audioTracks != null && audioTracks.length > 0) {
+            int aNum = 1;
+            for (int i = 0; i < audioTracks.length; i++) {
+                MediaPlayer.TrackDescription tr = audioTracks[i];
+                String label = formatTrackLabel(tr, true, tr.id == -1 ? 0 : aNum++);
+                audioList.addView(buildTrackRow(label, tr.id == currentAudioId, itemPadH, itemPadV));
+            }
+        } else {
+            TextView emptyAudio = new TextView(this);
+            emptyAudio.setText("No audio tracks");
+            emptyAudio.setTextColor(Color.parseColor("#8E95A5"));
+            emptyAudio.setTextSize(13f);
+            emptyAudio.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
+            audioList.addView(emptyAudio);
         }
+        audioScroll.addView(audioList);
+        leftCol.addView(audioScroll);
 
-        long sec = stepMs / 1000L;
-        String prefix = direction > 0 ? "+" : "-";
-        Toast.makeText(this, prefix + sec + "s (" + formatTime(target) + ")", Toast.LENGTH_SHORT).show();
+        View divider = new View(this);
+        divider.setLayoutParams(new LinearLayout.LayoutParams(Math.round(1 * density), ViewGroup.LayoutParams.MATCH_PARENT));
+        divider.setBackgroundColor(Color.parseColor("#2A2F3D"));
+
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        rightCol.setPadding(Math.round(8 * density), 0, 0, 0);
+
+        TextView subHeader = new TextView(this);
+        subHeader.setText("Subtitles");
+        subHeader.setTextColor(Color.WHITE);
+        subHeader.setTextSize(15f);
+        subHeader.setTypeface(null, Typeface.BOLD);
+        subHeader.setPadding(itemPadH, Math.round(4 * density), itemPadH, Math.round(8 * density));
+        rightCol.addView(subHeader);
+
+        ScrollView subScroll = new ScrollView(this);
+        LinearLayout subList = new LinearLayout(this);
+        subList.setOrientation(LinearLayout.VERTICAL);
+
+        int currentSpuId = mediaPlayer.getSpuTrack();
+        if (spuTracks != null && spuTracks.length > 0) {
+            int sNum = 1;
+            for (int i = 0; i < spuTracks.length; i++) {
+                MediaPlayer.TrackDescription tr = spuTracks[i];
+                String label = formatTrackLabel(tr, false, tr.id == -1 ? 0 : sNum++);
+                subList.addView(buildTrackRow(label, tr.id == currentSpuId, itemPadH, itemPadV));
+            }
+        } else {
+            TextView emptySub = new TextView(this);
+            emptySub.setText("Disable track");
+            emptySub.setTextColor(Color.parseColor("#8E95A5"));
+            emptySub.setTextSize(13f);
+            emptySub.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
+            subList.addView(emptySub);
+        }
+        subScroll.addView(subList);
+        rightCol.addView(subScroll);
+
+        int initIdx = getCurrentSubSizeIndex();
+
+        LinearLayout sizeHeaderRow = new LinearLayout(this);
+        sizeHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        sizeHeaderRow.setPadding(itemPadH, Math.round(12 * density), itemPadH, Math.round(2 * density));
+
+        TextView sizeTitle = new TextView(this);
+        sizeTitle.setText("Subtitle Size");
+        sizeTitle.setTextColor(Color.parseColor("#94A3B8"));
+        sizeTitle.setTextSize(12f);
+        sizeTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView sizeValueTv = new TextView(this);
+        sizeValueTv.setText(SUB_SIZE_LABELS[initIdx]);
+        sizeValueTv.setTextColor(Color.parseColor("#FF6B00"));
+        sizeValueTv.setTextSize(12f);
+        sizeValueTv.setTypeface(null, Typeface.BOLD);
+
+        sizeHeaderRow.addView(sizeTitle);
+        sizeHeaderRow.addView(sizeValueTv);
+        rightCol.addView(sizeHeaderRow);
+
+        SeekBar sizeSlider = new SeekBar(this);
+        sizeSlider.setMax(SUB_SIZE_VALUES.length - 1);
+        sizeSlider.setProgress(initIdx);
+        sizeSlider.setProgressTintList(ColorStateList.valueOf(Color.parseColor("#FF6B00")));
+        sizeSlider.setThumbTintList(ColorStateList.valueOf(Color.parseColor("#FF6B00")));
+        sizeSlider.setProgressBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#55FFFFFF")));
+        sizeSlider.setPadding(itemPadH, Math.round(4 * density), itemPadH, Math.round(4 * density));
+        rightCol.addView(sizeSlider);
+
+        container.addView(leftCol);
+        container.addView(divider);
+        container.addView(rightCol);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(container)
+                .setOnDismissListener(d -> {
+                    hideSystemUi();
+                    scheduleHideControls();
+                })
+                .create();
+
+        bindDismissOnSelect(audioList, audioTracks, true, dialog);
+        bindDismissOnSelect(subList, spuTracks, false, dialog);
+
+        sizeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (progress >= 0 && progress < SUB_SIZE_LABELS.length) {
+                    sizeValueTv.setText(SUB_SIZE_LABELS[progress]);
+                }
+            }
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                int idx = sb.getProgress();
+                int newSize = SUB_SIZE_VALUES[idx];
+                if (currentSubFontSize != newSize) {
+                    currentSubFontSize = newSize;
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(KEY_SUB_SIZE, newSize).apply();
+                    long pos = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
+                    int aId = mediaPlayer != null ? mediaPlayer.getAudioTrack() : Integer.MIN_VALUE;
+                    int sId = mediaPlayer != null ? mediaPlayer.getSpuTrack() : Integer.MIN_VALUE;
+                    Toast.makeText(VlcPlayerActivity.this, "Subtitle Size: " + SUB_SIZE_LABELS[idx], Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                    initVlcPlayer(pos, aId, sId);
+                }
+            }
+        });
+
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+    }
+
+    private void bindDismissOnSelect(
+            LinearLayout listView,
+            MediaPlayer.TrackDescription[] tracks,
+            boolean isAudio,
+            AlertDialog dialog
+    ) {
+        if (tracks == null) return;
+        int count = Math.min(listView.getChildCount(), tracks.length);
+        int num = 1;
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            MediaPlayer.TrackDescription tr = tracks[idx];
+            final String label = formatTrackLabel(tr, isAudio, tr.id == -1 ? 0 : num++);
+            listView.getChildAt(i).setOnClickListener(v -> {
+                if (isAudio) {
+                    lastAudioTrackId = tr.id;
+                    mediaPlayer.setAudioTrack(tr.id);
+                    ensureMusicAudioHealthy();
+                    Toast.makeText(this, "Audio: " + label, Toast.LENGTH_SHORT).show();
+                } else {
+                    lastSpuTrackId = tr.id;
+                    mediaPlayer.setSpuTrack(tr.id);
+                    Toast.makeText(this, "Subtitle: " + label, Toast.LENGTH_SHORT).show();
+                }
+                dialog.dismiss();
+            });
+        }
+    }
+
+    private TextView buildTrackRow(String label, boolean selected, int padH, int padV) {
+        TextView tv = new TextView(this);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setText((selected ? "✓  " : "    ") + label);
+        tv.setTextSize(13.5f);
+        tv.setTextColor(selected ? Color.WHITE : Color.parseColor("#B5BCCB"));
+        tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setPadding(padH, padV, padH, padV);
+        return tv;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (isLocked) {
+            toggleControls();
+            return;
+        }
+        snapshotCurrentPlaybackState();
+        super.onBackPressed();
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (isTracksOpen()) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                closeTracksPanel();
-                return true;
-            }
-            return super.onKeyDown(keyCode, event);
-        }
-
-        if (mediaPlayer != null) {
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+        if (mediaPlayer != null && !isLocked) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 togglePlayPause();
                 showControls();
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                if (controlsVisible && getCurrentFocus() == seekBar) {
-                    performSeekStep(keyCode, event, +1);
-                    scheduleHideControls();
-                    return true;
-                }
-                if (!controlsVisible) {
-                    performSeekStep(keyCode, event, +1);
-                    return true;
-                }
-                scheduleHideControls();
+                seekBy(10000L);
+                showBrandOverlay("⏩ +10s", true);
+                showControls();
+                return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                if (controlsVisible && getCurrentFocus() == seekBar) {
-                    performSeekStep(keyCode, event, -1);
-                    scheduleHideControls();
-                    return true;
-                }
-                if (!controlsVisible) {
-                    performSeekStep(keyCode, event, -1);
-                    return true;
-                }
-                scheduleHideControls();
-            }
-            if (!controlsVisible) {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    showControls();
-                    if (btnPlayPause != null) btnPlayPause.requestFocus();
-                    return true;
-                }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                    openTracksPanel();
-                    return true;
-                }
-            } else {
-                if (keyCode == KeyEvent.KEYCODE_MENU) {
-                    openTracksPanel();
-                    return true;
-                }
-                scheduleHideControls();
+                seekBy(-10000L);
+                showBrandOverlay("⏪ -10s", true);
+                showControls();
+                return true;
             }
         }
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        snapshotCurrentPlaybackState();
+        if (mediaPlayer != null && mediaPlayer.isPlaying()) {
+            pausedByLifecycle = true;
+            mediaPlayer.pause();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+        ensureMusicAudioHealthy();
+        if (isActivityFinished) return;
+
+        long resumePos = getSavedWatchPosition();
+        if (mediaPlayer == null || libVLC == null || (pausedByLifecycle && mediaPlayer.getLength() <= 0L)) {
+            pausedByLifecycle = false;
+            initVlcPlayer(resumePos, lastAudioTrackId, lastSpuTrackId);
+            return;
+        }
+
+        try {
+            mediaPlayer.detachViews();
+            mediaPlayer.attachViews(videoLayout, null, false, false);
+            mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
+            if (speedIndex != 1) {
+                mediaPlayer.setRate(SPEED_VALUES[speedIndex]);
+            }
+            if (resumePos > 3000L && Math.abs(mediaPlayer.getTime() - resumePos) > 4000L) {
+                mediaPlayer.setTime(resumePos);
+            }
+            if (lastAudioTrackId != Integer.MIN_VALUE && lastAudioTrackId != -1) {
+                mediaPlayer.setAudioTrack(lastAudioTrackId);
+            }
+            if (lastSpuTrackId != Integer.MIN_VALUE) {
+                mediaPlayer.setSpuTrack(lastSpuTrackId);
+            }
+            if (pausedByLifecycle || !mediaPlayer.isPlaying()) {
+                mediaPlayer.play();
+            }
+        } catch (Exception e) {
+            initVlcPlayer(resumePos, lastAudioTrackId, lastSpuTrackId);
+        }
+        pausedByLifecycle = false;
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
-        if (mediaPlayer != null) mediaPlayer.stop();
+        snapshotCurrentPlaybackState();
+        if (mediaPlayer != null) {
+            try { mediaPlayer.stop(); } catch (Exception ignored) {}
+            pausedByLifecycle = true;
+        }
     }
 
     @Override
     protected void onDestroy() {
+        isActivityFinished = true;
+        snapshotCurrentPlaybackState();
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         if (mediaPlayer != null) {
-            mediaPlayer.detachViews();
-            mediaPlayer.release();
+            try { mediaPlayer.detachViews(); } catch (Exception ignored) {}
+            try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
         }
         if (libVLC != null) {
-            libVLC.release();
+            try { libVLC.release(); } catch (Exception ignored) {}
             libVLC = null;
         }
     }
