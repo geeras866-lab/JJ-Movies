@@ -414,12 +414,13 @@ hr{border-color:#303a50;margin:24px 0}
     <!-- CREATE / EDIT JJ MESSAGE & STARTUP POPUP -->
     <div class="panel">
       <h2 id="messageFormTitle">Create JJ Message / Startup Update Popup</h2>
-      <p class="muted">Website lo <b>Download App</b> popup mari App lo <b>New Version - Update Your App</b> popup veru veru ga set cheyochu. Migilina messages & <b>Notices Bar Only</b> items NOTICES bar loki pothayi.</p>
+      <p class="muted">Website lo <b>Download App</b> popup, Mobile App lo <b>Update</b> popup, mariyu TV App lo <b>Main Page Note Bar</b> veru veru ga set cheyochu.</p>
       <form id="announcementForm">
         <label for="announcementTarget">Popup Target *</label>
         <select id="announcementTarget">
           <option value="WEB">🌐 Website Only — Download App Popup</option>
           <option value="APP">📱 Android App Only — Update Your App Popup</option>
+          <option value="TV">📺 TV App Only — Main Page Note Bar</option>
           <option value="ALL">📢 Both Website & App</option>
           <option value="NOTICE">📌 Notices Bar Only (No Startup Popup)</option>
         </select>
@@ -556,7 +557,7 @@ hr{border-color:#303a50;margin:24px 0}
 
   function parseMessageTargetAndTitle(rawTitle) {
     var str = String(rawTitle || "").trim();
-    var m = str.match(/^\s*\[(WEB|APP|ALL|NOTICE)\]\s*(.*)$/i);
+    var m = str.match(/^\s*\[(WEB|APP|ALL|NOTICE|TV)\]\s*(.*)$/i);
     if (m) {
       return {
         target: m[1].toUpperCase(),
@@ -567,9 +568,9 @@ hr{border-color:#303a50;margin:24px 0}
   }
 
   function formatTargetedTitle(target, title) {
-    var clean = String(title || "").replace(/^\s*\[(WEB|APP|ALL|NOTICE)\]\s*/i, "").trim();
+    var clean = String(title || "").replace(/^\s*\[(WEB|APP|ALL|NOTICE|TV)\]\s*/i, "").trim();
     var t = String(target || "ALL").toUpperCase();
-    if (t === "WEB" || t === "APP" || t === "NOTICE") return "[" + t + "] " + clean;
+    if (t === "WEB" || t === "APP" || t === "NOTICE" || t === "TV") return "[" + t + "] " + clean;
     return clean;
   }
 
@@ -1405,7 +1406,9 @@ hr{border-color:#303a50;margin:24px 0}
         ? "[Website Only] "
         : (parsed.target === "APP"
           ? "[App Only] "
-          : (parsed.target === "NOTICE" ? "[Notices Bar] " : "[Web + App] "));
+          : (parsed.target === "TV"
+            ? "[TV Note Bar] "
+            : (parsed.target === "NOTICE" ? "[Notices Bar] " : "[Web + App] ")));
       var row = makeElement("div", "announcement-row");
       row.appendChild(makeElement("h3", "", targetBadge + parsed.cleanTitle));
       row.appendChild(makeElement("p", "", parsedMsg.body));
