@@ -37,8 +37,17 @@ import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class VlcPlayerActivity extends AppCompatActivity {
 
@@ -54,6 +63,20 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private static final float[] SPEED_VALUES = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
     private static final String[] SPEED_LABELS = { "0.75x", "1x", "1.25x", "1.5x", "2x" };
 
+    private static class QualityOption {
+        final String shortLabel;
+        final String subLabel;
+        final String url;
+        final int height;
+
+        QualityOption(String shortLabel, String subLabel, String url, int height) {
+            this.shortLabel = shortLabel;
+            this.subLabel = subLabel;
+            this.url = url;
+            this.height = height;
+        }
+    }
+
     private LibVLC libVLC;
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
@@ -61,16 +84,20 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private LinearLayout loadingBrandContainer;
     private TextView tvLoadingSub, tvGestureHud;
     private SeekBar seekBar;
-    private TextView tvCurrentTime, tvTotalTime, tvTitle;
+    private TextView tvCurrentTime, tvTotalTime, tvTitle, btnQuality;
     private ImageButton btnPlayPause, btnUnlock, btnRotate;
     private AudioManager audioManager;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private String safeVideoUrl = "";
+    private String masterVideoUrl = "";
+    private String activePlayUrl = "";
     private String movieDisplayTitle = "JJ Movies";
     private String resumePrefsKey = "";
+    private final List<QualityOption> qualityOptions = new ArrayList<>();
+    private int selectedQualityIndex = 0;
+
     private int currentSubFontSize = 16;
-    private int speedIndex = 1; // 1.0f default
+    private int speedIndex = 1;
     private boolean isUserSeeking = false;
     private boolean controlsVisible = true;
     private boolean isLocked = false;
@@ -203,25 +230,232 @@ public class VlcPlayerActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
     }
 
-    private void applyPlaybackSpeed() {
+    private void cyclePlaybackSpeed() {
         if (mediaPlayer == null) return;
-        float rate = SPEED_VALUES[speedIndex];
+        speedIndex = (speedIndex + 1) % SPEED_VALUES.length;
         try {
-            mediaPlayer.setRate(rate);
+            mediaPlayer.setRate(SPEED_VALUES[speedIndex]);
         } catch (Exception ignored) {}
         showGestureHud("⚡ Speed: " + SPEED_LABELS[speedIndex]);
         scheduleHideControls();
     }
 
-    private void cyclePlaybackSpeed() {
-        speedIndex = (speedIndex + 1) % SPEED_VALUES.length;
-        applyPlaybackSpeed();
+    private void loadHlsQualitiesAsync(final String m3u8Url) {
+        if (m3u8Url == null || !m3u8Url.toLowerCase(Locale.US).contains(".m3u8")) return;
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(m3u8Url);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("Referer", "https://jj-movies.pages.dev/");
+                conn.setRequestProperty("Accept", "application/vnd.apple.mpegurl, */*");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+
+                if (conn.getResponseCode() != 200) return;
+
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                List<String> lines = new ArrayList<>();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    lines.add(line.trim());
+                }
+                reader.close();
+
+                Pattern resPattern = Pattern.compile("RESOLUTION=\\d+x(\\d+)", Pattern.CASE_INSENSITIVE);
+                Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+                URI baseUri = URI.create(m3u8Url);
+                List<QualityOption> parsed = new ArrayList<>();
+
+                for (int i = 0; i < lines.size(); i++) {
+                    String cur = lines.get(i);
+                    if (cur.startsWith("#EXT-X-STREAM-INF:")) {
+                        String nextUrl = "";
+                        for (int j = i + 1; j < lines.size(); j++) {
+                            String cand = lines.get(j);
+                            if (!cand.isEmpty() && !cand.startsWith("#")) {
+                                nextUrl = cand;
+                                break;
+                            }
+                        }
+                        if (nextUrl.isEmpty()) continue;
+
+                        int height = 0;
+                        Matcher rm = resPattern.matcher(cur);
+                        if (rm.find()) {
+                            try { height = Integer.parseInt(rm.group(1)); } catch (Exception ignored) {}
+                        }
+
+                        String rawName = "";
+                        Matcher nm = namePattern.matcher(cur);
+                        if (nm.find()) rawName = nm.group(1).trim();
+
+                        String shortLabel;
+                        String subLabel;
+                        if (height >= 2160) {
+                            shortLabel = "4K";
+                            subLabel = "Ultra HD";
+                        } else if (height >= 1080) {
+                            shortLabel = "1080p";
+                            subLabel = "Full HD";
+                        } else if (height >= 720) {
+                            shortLabel = "720p";
+                            subLabel = "HD";
+                        } else if (height >= 480) {
+                            shortLabel = "480p";
+                            subLabel = "Standard";
+                        } else if (height >= 240) {
+                            shortLabel = "240p";
+                            subLabel = "Data Saver";
+                        } else if (!rawName.isEmpty()) {
+                            shortLabel = rawName.replace("_", " ");
+                            subLabel = "Stream";
+                        } else {
+                            shortLabel = "SD";
+                            subLabel = "Stream";
+                        }
+
+                        String resolvedUrl = baseUri.resolve(nextUrl).toString();
+                        parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, height));
+                    }
+                }
+
+                if (parsed.isEmpty()) return;
+
+                Collections.sort(parsed, (a, b) -> Integer.compare(b.height, a.height));
+
+                final List<QualityOption> finalList = new ArrayList<>();
+                finalList.add(new QualityOption("Auto", "Recommended", m3u8Url, 99999));
+                finalList.addAll(parsed);
+
+                runOnUiThread(() -> {
+                    if (isActivityFinished) return;
+                    qualityOptions.clear();
+                    qualityOptions.addAll(finalList);
+                    selectedQualityIndex = 0;
+                    if (btnQuality != null) {
+                        btnQuality.setText("⚙ Auto");
+                        btnQuality.setVisibility(View.VISIBLE);
+                    }
+                });
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    private void showQualitySelectorDialog() {
+        if (qualityOptions.isEmpty()) return;
+        handler.removeCallbacks(hideControlsRunnable);
+
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * density);
+        int itemPadV = Math.round(11 * density);
+        int itemPadH = Math.round(12 * density);
+
+        GradientDrawable dialogBg = new GradientDrawable();
+        dialogBg.setColor(Color.parseColor("#F00D111C"));
+        dialogBg.setCornerRadius(16 * density);
+        dialogBg.setStroke(Math.round(1.2f * density), Color.parseColor("#33FF2450"));
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackground(dialogBg);
+        container.setPadding(pad, pad, pad, pad);
+
+        TextView header = new TextView(this);
+        header.setText("Video Quality");
+        header.setTextColor(Color.WHITE);
+        header.setTextSize(16f);
+        header.setTypeface(null, Typeface.BOLD);
+        header.setPadding(itemPadH, Math.round(2 * density), itemPadH, Math.round(10 * density));
+        container.addView(header);
+
+        View topDiv = new View(this);
+        topDiv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(1 * density)));
+        topDiv.setBackgroundColor(Color.parseColor("#252D3F"));
+        container.addView(topDiv);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, Math.round(6 * density), 0, 0);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(container)
+                .setOnDismissListener(d -> {
+                    hideSystemUi();
+                    scheduleHideControls();
+                })
+                .create();
+
+        for (int i = 0; i < qualityOptions.size(); i++) {
+            final int idx = i;
+            final QualityOption opt = qualityOptions.get(i);
+            final boolean isSelected = (idx == selectedQualityIndex);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
+
+            if (isSelected) {
+                GradientDrawable selBg = new GradientDrawable();
+                selBg.setColor(Color.parseColor("#26FF2450"));
+                selBg.setCornerRadius(10 * density);
+                row.setBackground(selBg);
+            }
+
+            TextView tvLeft = new TextView(this);
+            tvLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tvLeft.setText((isSelected ? "✓   " : "      ") + opt.shortLabel);
+            tvLeft.setTextColor(isSelected ? Color.WHITE : Color.parseColor("#CBD5E1"));
+            tvLeft.setTextSize(14.5f);
+            tvLeft.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
+
+            TextView tvBadge = new TextView(this);
+            tvBadge.setText(opt.subLabel);
+            tvBadge.setTextColor(isSelected ? Color.parseColor("#FF6B00") : Color.parseColor("#8A94A6"));
+            tvBadge.setTextSize(11.5f);
+            tvBadge.setTypeface(null, Typeface.BOLD);
+
+            row.addView(tvLeft);
+            row.addView(tvBadge);
+
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (idx == selectedQualityIndex) return;
+                selectedQualityIndex = idx;
+                activePlayUrl = opt.url;
+                if (btnQuality != null) btnQuality.setText("⚙ " + opt.shortLabel);
+                long pos = mediaPlayer != null ? mediaPlayer.getTime() : getSavedWatchPosition();
+                int aId = mediaPlayer != null ? mediaPlayer.getAudioTrack() : lastAudioTrackId;
+                int sId = mediaPlayer != null ? mediaPlayer.getSpuTrack() : lastSpuTrackId;
+                showGestureHud("🎬 Quality: " + opt.shortLabel);
+                initVlcPlayer(pos, aId, sId);
+            });
+
+            list.addView(row);
+        }
+
+        scroll.addView(list);
+        container.addView(scroll);
+
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
     }
 
     private String cleanRipperTags(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
-        s = s.replaceAll("(?i)\\b(team\\s*movies|1tamilmv|tamilmv|tamilrockers|movierulz|bolly4u|katmoviehd|vegamovies|uhdmovies|olamovies|filmyzilla|desiremovies|hdhub4u|mkvcinemas|ssrmovies|worldfree4u|telly|hon3y|psa|yify|rarbg|flux|ntb|cmrg|qxr|utr|tigole)\\b", " ");
+        s = s.replaceAll("(?i)team\\s*movies", " ");
+        s = s.replaceAll("(?i)1\\s*tamil\\s*mv|tamil\\s*mv|tamil\\s*rockers|movie\\s*rulz|bolly\\s*4u|katmoviehd|vegamovies|uhdmovies|olamovies|filmyzilla|desiremovies|hdhub4u|mkvcinemas|ssrmovies|worldfree4u|telly|hon3y|psa|yify|rarbg|flux|ntb|cmrg|qxr|utr|tigole", " ");
         s = s.replaceAll("(?i)(www\\.[a-z0-9.-]+|@[a-z0-9_]+|t\\.me/\\S+)", " ");
         s = s.replaceAll("(?i)^track\\s*\\d+\\s*[-:|]?\\s*", "");
         s = s.replaceAll("\\[\\s*\\]", "").replaceAll("\\(\\s*\\)", "");
@@ -488,10 +722,12 @@ public class VlcPlayerActivity extends AppCompatActivity {
             }
         }));
 
-        Media media = new Media(libVLC, Uri.parse(safeVideoUrl));
+        String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
+        Media media = new Media(libVLC, Uri.parse(targetUrl));
         media.setHWDecoderEnabled(true, true);
         media.addOption(":network-caching=3000");
         media.addOption(":http-reconnect");
+        media.addOption(":http-referrer=https://jj-movies.pages.dev/");
         media.addOption(":freetype-rel-fontsize=" + currentSubFontSize);
         media.addOption(":http-user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
         mediaPlayer.setMedia(media);
@@ -521,10 +757,11 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
         resumePrefsKey = buildResumeKey(movieDisplayTitle);
 
-        safeVideoUrl = videoUrl.trim()
+        masterVideoUrl = videoUrl.trim()
                 .replace(" ", "%20")
                 .replace("(", "%28")
                 .replace(")", "%29");
+        activePlayUrl = masterVideoUrl;
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         currentSubFontSize = prefs.getInt(KEY_SUB_SIZE, 16);
@@ -544,6 +781,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         tvCurrentTime = findViewById(R.id.tv_current_time);
         tvTotalTime = findViewById(R.id.tv_total_time);
         tvTitle = findViewById(R.id.tv_video_title);
+        btnQuality = findViewById(R.id.btn_quality);
         btnPlayPause = findViewById(R.id.btn_play_pause);
         btnUnlock = findViewById(R.id.btn_unlock);
         btnRotate = findViewById(R.id.btn_rotate);
@@ -555,6 +793,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         if (tvTitle != null) {
             tvTitle.setText(movieDisplayTitle);
+        }
+
+        if (btnQuality != null) {
+            btnQuality.setOnClickListener(v -> {
+                showControls();
+                showQualitySelectorDialog();
+            });
         }
 
         GestureDetector gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
@@ -623,6 +868,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         root.setOnTouchListener(touchListener);
         controlsOverlay.setOnTouchListener(touchListener);
+
+        loadHlsQualitiesAsync(masterVideoUrl);
 
         long savedPos = getSavedWatchPosition();
         initVlcPlayer(savedPos, Integer.MIN_VALUE, Integer.MIN_VALUE);
