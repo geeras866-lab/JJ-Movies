@@ -17,6 +17,7 @@ var inlineSearch = "";
 var currentActiveStreamUrl = "";
 var currentActiveMovieTitle = "JJ Movies";
 var currentActiveResumeKey = "";
+var jjActiveHls = null;
 var MOVIES_CACHE_KEY = "jj_movies_cache_v1";
 
 // ---------- Notch / cutout support + black background ----------
@@ -343,6 +344,27 @@ function recoverVideoSurface(video, key) {
   ensureAudioAndPlayback(video);
 }
 
+function destroyActiveHlsPlayer() {
+  if (jjActiveHls) {
+    try {
+      jjActiveHls.stopLoad();
+      jjActiveHls.detachMedia();
+      jjActiveHls.destroy();
+    } catch (e) {}
+    jjActiveHls = null;
+  }
+}
+
+function stopAndClearVideoElement(video) {
+  if (!video) return;
+  try {
+    video.pause();
+    video.removeAttribute("src");
+    video.src = "";
+    video.load();
+  } catch (e) {}
+}
+
 function bindVideoStabilityAndResume(video, key, retryContext) {
   if (!video || video.dataset.jjStabilityBound === "1") return;
   video.dataset.jjStabilityBound = "1";
@@ -379,6 +401,15 @@ function bindVideoStabilityAndResume(video, key, retryContext) {
 
   video.addEventListener("pause", function () {
     saveVideoResumeTime(video, activeKey);
+    if (jjActiveHls) {
+      try { jjActiveHls.stopLoad(); } catch (e) {}
+    }
+  });
+
+  video.addEventListener("play", function () {
+    if (jjActiveHls) {
+      try { jjActiveHls.startLoad(-1); } catch (e) {}
+    }
   });
 
   video.addEventListener("stalled", function () {
@@ -399,7 +430,6 @@ function bindVideoStabilityAndResume(video, key, retryContext) {
     } catch (e) {}
   });
 
-  // Auto-refresh token once on stream error / expiry
   video.addEventListener("error", function () {
     var savedPos = getSavedVideoResumeTime(activeKey) || Math.floor(video.currentTime || 0);
     if (savedPos > 3) {
@@ -430,7 +460,15 @@ function bindVideoStabilityAndResume(video, key, retryContext) {
   document.addEventListener("visibilitychange", function () {
     var videos = document.querySelectorAll("video");
     if (document.hidden) {
-      videos.forEach(function (v) { saveVideoResumeTime(v, currentActiveResumeKey); });
+      videos.forEach(function (v) {
+        saveVideoResumeTime(v, currentActiveResumeKey);
+        if (!v.paused) {
+          try { v.pause(); } catch (e) {}
+        }
+      });
+      if (jjActiveHls) {
+        try { jjActiveHls.stopLoad(); } catch (e) {}
+      }
       return;
     }
     setTimeout(function () {
@@ -501,7 +539,7 @@ async function refreshStreamUrlWithRetry(rawUrl, linkType, meta) {
   return resolveTokenStreamUrl(raw, linkType, meta);
 }
 
-// ---------- Pixeldrain + Filemoon + B2 Worker Helpers ----------
+// ---------- Pixeldrain + Filemoon + B2 Worker + HLS Quality Helpers ----------
 function isDirectVideoFile(url) {
   if (!url) return false;
   if (/\/s\/[A-Za-z0-9_-]+(\?.*)?$/i.test(url)) return true;
@@ -609,6 +647,68 @@ async function resolveTokenStreamUrl(rawUrl, linkType, meta) {
   }
 
   return normalizeStreamUrl(raw);
+}
+
+function formatHlsLevelLabel(lvl) {
+  var attrs = (lvl && lvl.attrs) || {};
+  if (attrs.NAME) {
+    return String(attrs.NAME).replace(/^"+|"+$/g, "");
+  }
+  if (lvl && lvl.height) {
+    return String(lvl.height) + "p";
+  }
+  if (lvl && lvl.bitrate) {
+    return Math.round(lvl.bitrate / 1000) + "kbps";
+  }
+  return "Quality";
+}
+
+function renderHlsQualitySelector(hls) {
+  var stage = document.getElementById("jjPlayerStage");
+  if (!stage || !hls || !Array.isArray(hls.levels) || hls.levels.length <= 1) return;
+
+  var oldBar = document.getElementById("jjHlsQualityBar");
+  if (oldBar) oldBar.remove();
+
+  var bar = document.createElement("div");
+  bar.id = "jjHlsQualityBar";
+  bar.style.cssText =
+    "position:absolute;top:10px;right:10px;z-index:25;display:flex;align-items:center;gap:6px;" +
+    "background:rgba(13,21,38,0.88);border:1px solid rgba(255,36,80,0.5);border-radius:8px;padding:4px 8px;";
+
+  var lbl = document.createElement("span");
+  lbl.textContent = "🎚️";
+  lbl.style.fontSize = "12px";
+
+  var select = document.createElement("select");
+  select.id = "jjHlsQualitySelect";
+  select.style.cssText =
+    "background:#090d18;color:#fff;border:1px solid #35405a;border-radius:6px;" +
+    "padding:4px 8px;font-size:12px;font-weight:700;cursor:pointer;outline:none;";
+
+  var autoOpt = document.createElement("option");
+  autoOpt.value = "-1";
+  autoOpt.textContent = "Auto";
+  select.appendChild(autoOpt);
+
+  hls.levels.forEach(function (lvl, idx) {
+    var opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = formatHlsLevelLabel(lvl);
+    select.appendChild(opt);
+  });
+
+  select.value = String(hls.currentLevel);
+
+  select.addEventListener("change", function () {
+    var chosen = parseInt(select.value, 10);
+    hls.currentLevel = chosen;
+    hls.nextLevel = chosen;
+  });
+
+  bar.appendChild(lbl);
+  bar.appendChild(select);
+  stage.appendChild(bar);
 }
 
 async function playMovieByFileName(fileName, title) {
@@ -857,6 +957,11 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
   if (window.__JJ_APP_BLOCKED) return;
   var stage = document.getElementById("jjPlayerStage");
   if (!stage) return;
+
+  var prevVid = document.getElementById("vlcInAppPlayer");
+  if (prevVid) stopAndClearVideoElement(prevVid);
+  destroyActiveHlsPlayer();
+
   var raw = String(rawUrl || "").trim();
   if (title) currentActiveMovieTitle = title;
   var activeResumeKey = computeResumeStorageKey(meta, currentActiveMovieTitle);
@@ -913,11 +1018,18 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
 
     if (/\.m3u8(\?.*)?$/i.test(url) && !video.canPlayType("application/vnd.apple.mpegurl")) {
       loadHls(function () {
+        destroyActiveHlsPlayer();
         if (window.Hls && Hls.isSupported()) {
-          var h = new Hls();
+          var h = new Hls({
+            maxBufferLength: 20,
+            maxMaxBufferLength: 30,
+            backBufferLength: 10
+          });
+          jjActiveHls = h;
           h.loadSource(url);
           h.attachMedia(video);
           h.on(Hls.Events.MANIFEST_PARSED, function () {
+            renderHlsQualitySelector(h);
             seekToSavedPositionIfNeeded(video, currentActiveResumeKey);
             ensureAudioAndPlayback(video);
           });
@@ -949,7 +1061,13 @@ function closeInAppPlayer(fromPopState) {
   var activeVid = document.getElementById("vlcInAppPlayer");
   if (activeVid) {
     saveVideoResumeTime(activeVid, currentActiveResumeKey);
+    stopAndClearVideoElement(activeVid);
   }
+  destroyActiveHlsPlayer();
+
+  var qBar = document.getElementById("jjHlsQualityBar");
+  if (qBar) qBar.remove();
+
   var modal = document.getElementById("inAppVideoModal");
   var stage = document.getElementById("jjPlayerStage");
   exitTrueFullscreen();
