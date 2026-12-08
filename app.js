@@ -665,7 +665,7 @@ function formatHlsLevelLabel(lvl) {
 
 function renderHlsQualitySelector(hls) {
   var stage = document.getElementById("jjPlayerStage");
-  if (!stage || !hls || !Array.isArray(hls.levels) || hls.levels.length <= 1) return;
+  if (!stage || !hls || !Array.isArray(hls.levels) || hls.levels.length < 1) return;
 
   var oldBar = document.getElementById("jjHlsQualityBar");
   if (oldBar) oldBar.remove();
@@ -674,7 +674,7 @@ function renderHlsQualitySelector(hls) {
   bar.id = "jjHlsQualityBar";
   bar.style.cssText =
     "position:absolute;top:10px;right:10px;z-index:25;display:flex;align-items:center;gap:6px;" +
-    "background:rgba(13,21,38,0.88);border:1px solid rgba(255,36,80,0.5);border-radius:8px;padding:4px 8px;";
+    "background:rgba(13,21,38,0.92);border:1px solid rgba(255,36,80,0.6);border-radius:8px;padding:4px 8px;";
 
   var lbl = document.createElement("span");
   lbl.textContent = "🎚️";
@@ -1016,7 +1016,7 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
       }
     });
 
-    if (/\.m3u8(\?.*)?$/i.test(url) && !video.canPlayType("application/vnd.apple.mpegurl")) {
+    if (/\.m3u8(\?.*)?$/i.test(url)) {
       loadHls(function () {
         destroyActiveHlsPlayer();
         if (window.Hls && Hls.isSupported()) {
@@ -1033,6 +1033,8 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
             seekToSavedPositionIfNeeded(video, currentActiveResumeKey);
             ensureAudioAndPlayback(video);
           });
+        } else {
+          video.src = url;
         }
       });
     } else {
