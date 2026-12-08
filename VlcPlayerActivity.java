@@ -21,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -265,7 +266,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 }
                 reader.close();
 
-                Pattern resPattern = Pattern.compile("RESOLUTION=\\d+x(\\d+)", Pattern.CASE_INSENSITIVE);
+                Pattern resPattern = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)", Pattern.CASE_INSENSITIVE);
                 Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
                 URI baseUri = URI.create(m3u8Url);
                 List<QualityOption> parsed = new ArrayList<>();
@@ -283,11 +284,17 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         }
                         if (nextUrl.isEmpty()) continue;
 
+                        int width = 0;
                         int height = 0;
                         Matcher rm = resPattern.matcher(cur);
                         if (rm.find()) {
-                            try { height = Integer.parseInt(rm.group(1)); } catch (Exception ignored) {}
+                            try {
+                                width = Integer.parseInt(rm.group(1));
+                                height = Integer.parseInt(rm.group(2));
+                            } catch (Exception ignored) {}
                         }
+                        int longSide = Math.max(width, height);
+                        int shortSide = Math.min(width, height);
 
                         String rawName = "";
                         Matcher nm = namePattern.matcher(cur);
@@ -295,31 +302,39 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
                         String shortLabel;
                         String subLabel;
-                        if (height >= 2160) {
+                        int sortRank;
+                        if (longSide >= 3200 || shortSide >= 1800) {
                             shortLabel = "4K";
                             subLabel = "Ultra HD";
-                        } else if (height >= 1080) {
+                            sortRank = 2160;
+                        } else if (longSide >= 1600 || shortSide >= 960) {
                             shortLabel = "1080p";
                             subLabel = "Full HD";
-                        } else if (height >= 720) {
+                            sortRank = 1080;
+                        } else if (longSide >= 1100 || shortSide >= 650) {
                             shortLabel = "720p";
                             subLabel = "HD";
-                        } else if (height >= 480) {
+                            sortRank = 720;
+                        } else if (longSide >= 640 || shortSide >= 420) {
                             shortLabel = "480p";
                             subLabel = "Standard";
-                        } else if (height >= 240) {
+                            sortRank = 480;
+                        } else if (longSide > 0) {
                             shortLabel = "240p";
                             subLabel = "Data Saver";
+                            sortRank = 240;
                         } else if (!rawName.isEmpty()) {
                             shortLabel = rawName.replace("_", " ");
                             subLabel = "Stream";
+                            sortRank = 100;
                         } else {
                             shortLabel = "SD";
                             subLabel = "Stream";
+                            sortRank = 100;
                         }
 
                         String resolvedUrl = baseUri.resolve(nextUrl).toString();
-                        parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, height));
+                        parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, sortRank));
                     }
                 }
 
@@ -355,12 +370,12 @@ public class VlcPlayerActivity extends AppCompatActivity {
         float density = getResources().getDisplayMetrics().density;
         int pad = Math.round(16 * density);
         int itemPadV = Math.round(11 * density);
-        int itemPadH = Math.round(12 * density);
+        int itemPadH = Math.round(14 * density);
 
         GradientDrawable dialogBg = new GradientDrawable();
-        dialogBg.setColor(Color.parseColor("#F00D111C"));
+        dialogBg.setColor(Color.parseColor("#EB0D111C"));
         dialogBg.setCornerRadius(16 * density);
-        dialogBg.setStroke(Math.round(1.2f * density), Color.parseColor("#33FF2450"));
+        dialogBg.setStroke(Math.round(1.4f * density), Color.parseColor("#B3FF2450"));
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -370,20 +385,20 @@ public class VlcPlayerActivity extends AppCompatActivity {
         TextView header = new TextView(this);
         header.setText("Video Quality");
         header.setTextColor(Color.WHITE);
-        header.setTextSize(16f);
+        header.setTextSize(16.5f);
         header.setTypeface(null, Typeface.BOLD);
-        header.setPadding(itemPadH, Math.round(2 * density), itemPadH, Math.round(10 * density));
+        header.setPadding(Math.round(6 * density), Math.round(2 * density), Math.round(6 * density), Math.round(10 * density));
         container.addView(header);
 
         View topDiv = new View(this);
         topDiv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(1 * density)));
-        topDiv.setBackgroundColor(Color.parseColor("#252D3F"));
+        topDiv.setBackgroundColor(Color.parseColor("#2A3245"));
         container.addView(topDiv);
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, Math.round(6 * density), 0, 0);
+        list.setPadding(0, Math.round(8 * density), 0, 0);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(container)
@@ -397,30 +412,47 @@ public class VlcPlayerActivity extends AppCompatActivity {
             final int idx = i;
             final QualityOption opt = qualityOptions.get(i);
             final boolean isSelected = (idx == selectedQualityIndex);
+            final boolean isAutoRow = "Auto".equalsIgnoreCase(opt.shortLabel);
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            rowLp.bottomMargin = Math.round(4 * density);
+            row.setLayoutParams(rowLp);
             row.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
 
             if (isSelected) {
                 GradientDrawable selBg = new GradientDrawable();
-                selBg.setColor(Color.parseColor("#26FF2450"));
-                selBg.setCornerRadius(10 * density);
+                selBg.setColor(Color.parseColor("#2E3A2229"));
+                selBg.setCornerRadius(12 * density);
                 row.setBackground(selBg);
             }
 
             TextView tvLeft = new TextView(this);
             tvLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tvLeft.setText((isSelected ? "✓   " : "      ") + opt.shortLabel);
-            tvLeft.setTextColor(isSelected ? Color.WHITE : Color.parseColor("#CBD5E1"));
-            tvLeft.setTextSize(14.5f);
+            tvLeft.setTextColor(isSelected ? Color.WHITE : Color.parseColor("#E2E8F0"));
+            tvLeft.setTextSize(15f);
             tvLeft.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
 
             TextView tvBadge = new TextView(this);
             tvBadge.setText(opt.subLabel);
-            tvBadge.setTextColor(isSelected ? Color.parseColor("#FF6B00") : Color.parseColor("#8A94A6"));
-            tvBadge.setTextSize(11.5f);
+            if (isAutoRow) {
+                GradientDrawable pillBg = new GradientDrawable();
+                pillBg.setColor(Color.parseColor("#FF6B00"));
+                pillBg.setCornerRadius(12 * density);
+                tvBadge.setBackground(pillBg);
+                tvBadge.setTextColor(Color.WHITE);
+                tvBadge.setPadding(Math.round(10 * density), Math.round(3 * density), Math.round(10 * density), Math.round(3 * density));
+                tvBadge.setTextSize(11f);
+            } else {
+                tvBadge.setTextColor(isSelected ? Color.parseColor("#FF6B00") : Color.parseColor("#94A3B8"));
+                tvBadge.setTextSize(12f);
+            }
             tvBadge.setTypeface(null, Typeface.BOLD);
 
             row.addView(tvLeft);
@@ -446,8 +478,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
         container.addView(scroll);
 
         dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawableResource(android.R.color.transparent);
+            WindowManager.LayoutParams wlp = win.getAttributes();
+            wlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            wlp.width = Math.round(330 * density);
+            wlp.x = Math.round(18 * density);
+            wlp.dimAmount = 0.25f;
+            win.setAttributes(wlp);
         }
     }
 
