@@ -56,16 +56,16 @@ jobs:
           npx cap add android
 
       - name: 🔧 Configure Native Fullscreen Video & AndroidVlc Bridge
+        env:
+          VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
+          VER_CODE: ${{ github.event.inputs.version_code || '2' }}
         run: |
-          VER_NAME="${{ github.event.inputs.app_version || '1.0.0' }}"
-          VER_CODE="${{ github.event.inputs.version_code || '2' }}"
-
           python3 - << 'PYEOF'
           import os, re
           p = "android/app/build.gradle"
           s = open(p, encoding="utf-8").read()
-          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ["VER_CODE"]}', s, count=1)
-          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ["VER_NAME"]}"', s, count=1)
+          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "2")}', s, count=1)
+          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
@@ -358,6 +358,15 @@ jobs:
           </shape>
           EOF
 
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_quality_pill.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#BB0D1526" />
+              <corners android:radius="18dp" />
+              <stroke android:width="1.2dp" android:color="#CCFF2450" />
+          </shape>
+          EOF
+
           cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_play.xml
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:fillColor="#FFFFFF" android:pathData="M8,5v14l11,-7z"/>
@@ -531,13 +540,30 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_centerInParent="true"
                           android:layout_marginStart="56dp"
-                          android:layout_marginEnd="56dp"
+                          android:layout_marginEnd="96dp"
                           android:ellipsize="end"
                           android:gravity="center"
                           android:maxLines="1"
                           android:text="JJ Movies"
                           android:textColor="#FFFFFF"
-                          android:textSize="17sp" />
+                          android:textSize="16sp" />
+
+                      <TextView
+                          android:id="@+id/btn_quality"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_alignParentEnd="true"
+                          android:layout_centerVertical="true"
+                          android:background="@drawable/bg_vlc_quality_pill"
+                          android:paddingStart="12dp"
+                          android:paddingTop="6dp"
+                          android:paddingEnd="12dp"
+                          android:paddingBottom="6dp"
+                          android:text="⚙ Auto"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp"
+                          android:textStyle="bold"
+                          android:visibility="gone" />
                   </RelativeLayout>
 
                   <LinearLayout
