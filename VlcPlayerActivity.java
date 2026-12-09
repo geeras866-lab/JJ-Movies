@@ -104,6 +104,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private final List<QualityOption> qualityOptions = new ArrayList<>();
     private final List<String> resolvedAudioMediaLines = new ArrayList<>();
     private int selectedQualityIndex = 0;
+    private int playlistToggle = 0;
 
     private int currentSubFontSize = 16;
     private int speedIndex = 1;
@@ -114,14 +115,25 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean pausedByLifecycle = false;
     private boolean isActivityFinished = false;
     private long lastSavedPositionMs = 0L;
+
     private int lastAudioTrackId = Integer.MIN_VALUE;
+    private int lastAudioTrackIndex = -1;
+    private String lastAudioTrackName = "";
+    private boolean lastAudioDisabled = false;
+
     private int lastSpuTrackId = Integer.MIN_VALUE;
+    private int lastSpuTrackIndex = -1;
+    private String lastSpuTrackName = "";
+    private boolean lastSpuDisabled = false;
+
     private int aspectMode = 0;
 
     private long pendingResumeMs = 0L;
     private int pendingAudioId = Integer.MIN_VALUE;
     private int pendingSpuId = Integer.MIN_VALUE;
-    private boolean pendingTrackRestore = false;
+    private boolean pendingResumeCheck = false;
+    private boolean pendingAudioRestore = false;
+    private boolean pendingSpuRestore = false;
 
     private float touchStartX = 0f;
     private float touchStartY = 0f;
@@ -161,6 +173,11 @@ public class VlcPlayerActivity extends AppCompatActivity {
         if (loadingBrandContainer != null && mediaPlayer != null && mediaPlayer.isPlaying()) {
             loadingBrandContainer.setVisibility(View.GONE);
         }
+    };
+
+    private final Runnable clearPendingTrackRestoreRunnable = () -> {
+        pendingAudioRestore = false;
+        pendingSpuRestore = false;
     };
 
     private final Runnable progressUpdater = new Runnable() {
@@ -220,6 +237,41 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private void captureTrackSelection(MediaPlayer.TrackDescription[] tracks, int activeId, boolean isAudio) {
+        if (activeId == Integer.MIN_VALUE) return;
+        if (activeId == -1) {
+            if (isAudio) {
+                lastAudioDisabled = true;
+                lastAudioTrackId = -1;
+            } else {
+                lastSpuDisabled = true;
+                lastSpuTrackId = -1;
+            }
+            return;
+        }
+        if (tracks == null) return;
+        int validIdx = 0;
+        for (MediaPlayer.TrackDescription tr : tracks) {
+            if (tr.id == -1) continue;
+            if (tr.id == activeId) {
+                String rawName = tr.name != null ? tr.name.trim() : "";
+                if (isAudio) {
+                    lastAudioDisabled = false;
+                    lastAudioTrackId = tr.id;
+                    lastAudioTrackIndex = validIdx;
+                    lastAudioTrackName = rawName;
+                } else {
+                    lastSpuDisabled = false;
+                    lastSpuTrackId = tr.id;
+                    lastSpuTrackIndex = validIdx;
+                    lastSpuTrackName = rawName;
+                }
+                return;
+            }
+            validIdx++;
+        }
+    }
+
     private void snapshotCurrentPlaybackState() {
         if (mediaPlayer != null) {
             long cur = mediaPlayer.getTime();
@@ -227,10 +279,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
             if (cur > 3000L) {
                 saveWatchPosition(cur, len);
             }
-            int aTrack = mediaPlayer.getAudioTrack();
-            int sTrack = mediaPlayer.getSpuTrack();
-            if (aTrack != -1 && aTrack != Integer.MIN_VALUE) lastAudioTrackId = aTrack;
-            if (sTrack != Integer.MIN_VALUE) lastSpuTrackId = sTrack;
+            if (!pendingAudioRestore) {
+                int aTrack = mediaPlayer.getAudioTrack();
+                if (aTrack != Integer.MIN_VALUE) {
+                    captureTrackSelection(mediaPlayer.getAudioTracks(), aTrack, true);
+                }
+            }
+            if (!pendingSpuRestore) {
+                int sTrack = mediaPlayer.getSpuTrack();
+                if (sTrack != Integer.MIN_VALUE) {
+                    captureTrackSelection(mediaPlayer.getSpuTracks(), sTrack, false);
+                }
+            }
         }
     }
 
@@ -254,22 +314,89 @@ public class VlcPlayerActivity extends AppCompatActivity {
         scheduleHideControls();
     }
 
-    private String buildLocalSingleQualityPlaylist(QualityOption opt) {
-        if (opt == null || opt.isAuto || resolvedAudioMediaLines.isEmpty() || opt.streamInfLine == null || opt.streamInfLine.isEmpty()) {
-            return opt != null ? opt.url : masterVideoUrl;
+    private List<String> buildAudioMediaLinesWithDefault() {
+        if (resolvedAudioMediaLines.isEmpty()) return resolvedAudioMediaLines;
+
+        int preferredIdx = -1;
+        Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+        String targetClean = cleanRipperTags(lastAudioTrackName).toLowerCase(Locale.US);
+        String targetRaw = lastAudioTrackName != null ? lastAudioTrackName.trim().toLowerCase(Locale.US) : "";
+
+        if (!targetRaw.isEmpty()) {
+            for (int i = 0; i < resolvedAudioMediaLines.size(); i++) {
+                Matcher nm = namePattern.matcher(resolvedAudioMediaLines.get(i));
+                if (nm.find()) {
+                    String lineNameRaw = nm.group(1).trim().toLowerCase(Locale.US);
+                    String lineNameClean = cleanRipperTags(lineNameRaw).toLowerCase(Locale.US);
+                    if (lineNameRaw.equals(targetRaw)
+                            || targetRaw.contains(lineNameRaw)
+                            || lineNameRaw.contains(targetRaw)
+                            || (!targetClean.isEmpty() && !lineNameClean.isEmpty()
+                                && (lineNameClean.equals(targetClean)
+                                    || targetClean.contains(lineNameClean)
+                                    || lineNameClean.contains(targetClean)))) {
+                        preferredIdx = i;
+                        break;
+                    }
+                }
+            }
         }
+
+        if (preferredIdx < 0 && lastAudioTrackIndex >= 0 && lastAudioTrackIndex < resolvedAudioMediaLines.size()) {
+            preferredIdx = lastAudioTrackIndex;
+        }
+
+        if (preferredIdx < 0) return resolvedAudioMediaLines;
+
+        List<String> updated = new ArrayList<>(resolvedAudioMediaLines.size());
+        for (int i = 0; i < resolvedAudioMediaLines.size(); i++) {
+            String line = resolvedAudioMediaLines.get(i);
+            String defVal = (i == preferredIdx) ? "DEFAULT=YES" : "DEFAULT=NO";
+            if (line.toUpperCase(Locale.US).contains("DEFAULT=")) {
+                line = line.replaceAll("(?i)DEFAULT=(YES|NO)", defVal);
+            } else {
+                line = line + "," + defVal;
+            }
+            updated.add(line);
+        }
+        return updated;
+    }
+
+    private String buildLocalQualityPlaylist(QualityOption opt) {
+        if (opt == null) return masterVideoUrl;
+        if (resolvedAudioMediaLines.isEmpty()) return opt.url;
+
+        boolean hasCustomAudio = (!lastAudioDisabled) && (lastAudioTrackIndex >= 0 || !lastAudioTrackName.isEmpty());
+        if (opt.isAuto && !hasCustomAudio) {
+            return opt.url;
+        }
+        if (!opt.isAuto && (opt.streamInfLine == null || opt.streamInfLine.isEmpty())) {
+            return opt.url;
+        }
+
         try {
+            List<String> audioLines = buildAudioMediaLinesWithDefault();
             StringBuilder sb = new StringBuilder();
             sb.append("#EXTM3U\n");
             sb.append("#EXT-X-VERSION:4\n");
             sb.append("#EXT-X-INDEPENDENT-SEGMENTS\n");
-            for (String audioLine : resolvedAudioMediaLines) {
+            for (String audioLine : audioLines) {
                 sb.append(audioLine).append("\n");
             }
-            sb.append(opt.streamInfLine).append("\n");
-            sb.append(opt.url).append("\n");
+            if (opt.isAuto) {
+                for (QualityOption q : qualityOptions) {
+                    if (!q.isAuto && q.streamInfLine != null && !q.streamInfLine.isEmpty()) {
+                        sb.append(q.streamInfLine).append("\n");
+                        sb.append(q.url).append("\n");
+                    }
+                }
+            } else {
+                sb.append(opt.streamInfLine).append("\n");
+                sb.append(opt.url).append("\n");
+            }
 
-            File outFile = new File(getCacheDir(), "jj_selected_quality.m3u8");
+            playlistToggle = (playlistToggle + 1) % 2;
+            File outFile = new File(getCacheDir(), "jj_selected_q_" + playlistToggle + ".m3u8");
             try (FileOutputStream fos = new FileOutputStream(outFile)) {
                 fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -523,14 +650,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (idx == selectedQualityIndex) return;
+                snapshotCurrentPlaybackState();
                 selectedQualityIndex = idx;
-                activePlayUrl = opt.isAuto ? opt.url : buildLocalSingleQualityPlaylist(opt);
+                activePlayUrl = buildLocalQualityPlaylist(opt);
                 if (btnQuality != null) btnQuality.setText("⚙ " + opt.shortLabel);
                 long pos = mediaPlayer != null ? mediaPlayer.getTime() : getSavedWatchPosition();
-                int aId = mediaPlayer != null ? mediaPlayer.getAudioTrack() : lastAudioTrackId;
-                int sId = mediaPlayer != null ? mediaPlayer.getSpuTrack() : lastSpuTrackId;
                 showGestureHud("🎬 Quality: " + opt.shortLabel);
-                playMediaFast(pos, aId, sId, false);
+                playMediaFast(pos, lastAudioTrackId, lastSpuTrackId, false);
             });
 
             list.addView(row);
@@ -735,6 +861,123 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return 1;
     }
 
+    private MediaPlayer.TrackDescription findMatchingTrack(
+            MediaPlayer.TrackDescription[] tracks,
+            String targetName,
+            int targetIndex,
+            int fallbackId
+    ) {
+        if (tracks == null) return null;
+        List<MediaPlayer.TrackDescription> valid = new ArrayList<>();
+        for (MediaPlayer.TrackDescription tr : tracks) {
+            if (tr.id != -1) valid.add(tr);
+        }
+        if (valid.isEmpty()) return null;
+
+        String rawTarget = targetName != null ? targetName.trim().toLowerCase(Locale.US) : "";
+        String cleanTarget = cleanRipperTags(rawTarget).toLowerCase(Locale.US);
+
+        if (!rawTarget.isEmpty()) {
+            for (MediaPlayer.TrackDescription tr : valid) {
+                String trRaw = tr.name != null ? tr.name.trim().toLowerCase(Locale.US) : "";
+                String trClean = cleanRipperTags(trRaw).toLowerCase(Locale.US);
+                if (trRaw.equals(rawTarget)
+                        || (!cleanTarget.isEmpty() && trClean.equals(cleanTarget))) {
+                    return tr;
+                }
+            }
+        }
+
+        if (targetIndex >= 0) {
+            if (targetIndex < valid.size()) {
+                return valid.get(targetIndex);
+            }
+            return null;
+        }
+
+        if (fallbackId != Integer.MIN_VALUE && fallbackId != -1) {
+            for (MediaPlayer.TrackDescription tr : valid) {
+                if (tr.id == fallbackId) return tr;
+            }
+        }
+        return null;
+    }
+
+    private void tryRestoreAudioAndSubTracks() {
+        if (mediaPlayer == null) return;
+        try {
+            MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
+            if (pendingAudioRestore) {
+                if (lastAudioDisabled) {
+                    mediaPlayer.setAudioTrack(-1);
+                    pendingAudioRestore = false;
+                } else {
+                    boolean hasUserPref = (lastAudioTrackIndex >= 0 || !lastAudioTrackName.isEmpty()
+                            || (pendingAudioId != Integer.MIN_VALUE && pendingAudioId != -1));
+                    if (hasUserPref) {
+                        MediaPlayer.TrackDescription matched = findMatchingTrack(
+                                aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
+                        if (matched != null) {
+                            if (mediaPlayer.getAudioTrack() != matched.id) {
+                                mediaPlayer.setAudioTrack(matched.id);
+                            }
+                            mediaPlayer.setAudioDelay(0L);
+                            lastAudioTrackId = matched.id;
+                            pendingAudioRestore = false;
+                        }
+                    } else if (aTracks != null && aTracks.length > 0) {
+                        if (mediaPlayer.getAudioTrack() == -1) {
+                            for (MediaPlayer.TrackDescription tr : aTracks) {
+                                if (tr.id != -1) {
+                                    mediaPlayer.setAudioTrack(tr.id);
+                                    break;
+                                }
+                            }
+                        }
+                        mediaPlayer.setAudioDelay(0L);
+                        pendingAudioRestore = false;
+                    }
+                }
+            } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() == -1 && aTracks != null) {
+                MediaPlayer.TrackDescription matched = findMatchingTrack(
+                        aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId);
+                if (matched != null) {
+                    mediaPlayer.setAudioTrack(matched.id);
+                    mediaPlayer.setAudioDelay(0L);
+                } else {
+                    for (MediaPlayer.TrackDescription tr : aTracks) {
+                        if (tr.id != -1) {
+                            mediaPlayer.setAudioTrack(tr.id);
+                            mediaPlayer.setAudioDelay(0L);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (pendingSpuRestore) {
+                if (lastSpuDisabled) {
+                    mediaPlayer.setSpuTrack(-1);
+                    pendingSpuRestore = false;
+                } else if (lastSpuTrackIndex >= 0 || !lastSpuTrackName.isEmpty()
+                        || (pendingSpuId != Integer.MIN_VALUE && pendingSpuId != -1)) {
+                    MediaPlayer.TrackDescription[] sTracks = mediaPlayer.getSpuTracks();
+                    MediaPlayer.TrackDescription matchedSub = findMatchingTrack(
+                            sTracks, lastSpuTrackName, lastSpuTrackIndex, pendingSpuId);
+                    if (matchedSub != null) {
+                        if (mediaPlayer.getSpuTrack() != matchedSub.id) {
+                            mediaPlayer.setSpuTrack(matchedSub.id);
+                        }
+                        lastSpuTrackId = matchedSub.id;
+                        pendingSpuRestore = false;
+                    }
+                } else {
+                    pendingSpuRestore = false;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void ensureVlcEngine(boolean forceRecreate) {
         if (forceRecreate) {
             if (mediaPlayer != null) {
@@ -777,18 +1020,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     try { mediaPlayer.setRate(SPEED_VALUES[speedIndex]); } catch (Exception ignored) {}
                 }
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
-                if (pendingTrackRestore) {
-                    pendingTrackRestore = false;
+                if (pendingResumeCheck) {
+                    pendingResumeCheck = false;
                     if (pendingResumeMs > 3000L && Math.abs(mediaPlayer.getTime() - pendingResumeMs) > 6000L) {
                         mediaPlayer.setTime(pendingResumeMs, true);
                     }
-                    applyAudioAndSubTracks(pendingAudioId, pendingSpuId);
                 }
+                tryRestoreAudioAndSubTracks();
                 scheduleHideControls();
             } else if (event.type == MediaPlayer.Event.ESAdded) {
-                if (mediaPlayer.getAudioTrack() == -1) {
-                    applyAudioAndSubTracks(lastAudioTrackId, lastSpuTrackId);
-                }
+                tryRestoreAudioAndSubTracks();
             } else if (event.type == MediaPlayer.Event.Paused) {
                 snapshotCurrentPlaybackState();
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
@@ -798,9 +1039,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (pct >= 100f) {
                     hideBrandOverlay();
                     ensureMusicAudioHealthy();
-                    if (mediaPlayer.getAudioTrack() == -1) {
-                        applyAudioAndSubTracks(lastAudioTrackId, lastSpuTrackId);
-                    }
+                    tryRestoreAudioAndSubTracks();
                 } else {
                     showBrandOverlay("Buffering " + Math.round(pct) + "%", false);
                 }
@@ -816,37 +1055,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }));
     }
 
-    private void applyAudioAndSubTracks(int targetAudio, int targetSpu) {
-        if (mediaPlayer == null) return;
-        try {
-            if (targetAudio != Integer.MIN_VALUE && targetAudio != -1) {
-                mediaPlayer.setAudioTrack(targetAudio);
-            }
-            if (mediaPlayer.getAudioTrack() == -1) {
-                MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
-                if (aTracks != null) {
-                    for (MediaPlayer.TrackDescription tr : aTracks) {
-                        if (tr.id != -1) {
-                            mediaPlayer.setAudioTrack(tr.id);
-                            break;
-                        }
-                    }
-                }
-            }
-            mediaPlayer.setAudioDelay(0L);
-            if (targetSpu != Integer.MIN_VALUE) {
-                mediaPlayer.setSpuTrack(targetSpu);
-            }
-        } catch (Exception ignored) {}
-    }
-
     private void playMediaFast(long resumePositionMs, int restoreAudioId, int restoreSpuId, boolean forceRecreateEngine) {
         ensureVlcEngine(forceRecreateEngine);
 
         pendingResumeMs = resumePositionMs;
         pendingAudioId = restoreAudioId;
         pendingSpuId = restoreSpuId;
-        pendingTrackRestore = true;
+        pendingResumeCheck = true;
+        pendingAudioRestore = true;
+        pendingSpuRestore = true;
+
+        handler.removeCallbacks(clearPendingTrackRestoreRunnable);
+        handler.postDelayed(clearPendingTrackRestoreRunnable, 4500);
 
         String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
         Media media = new Media(libVLC, Uri.parse(targetUrl));
@@ -1236,14 +1456,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 int idx = sb.getProgress();
                 int newSize = SUB_SIZE_VALUES[idx];
                 if (currentSubFontSize != newSize) {
+                    snapshotCurrentPlaybackState();
                     currentSubFontSize = newSize;
                     getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(KEY_SUB_SIZE, newSize).apply();
                     long pos = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
-                    int aId = mediaPlayer != null ? mediaPlayer.getAudioTrack() : Integer.MIN_VALUE;
-                    int sId = mediaPlayer != null ? mediaPlayer.getSpuTrack() : Integer.MIN_VALUE;
+                    if (!qualityOptions.isEmpty() && selectedQualityIndex >= 0 && selectedQualityIndex < qualityOptions.size()) {
+                        activePlayUrl = buildLocalQualityPlaylist(qualityOptions.get(selectedQualityIndex));
+                    }
                     Toast.makeText(VlcPlayerActivity.this, "Subtitle Size: " + SUB_SIZE_LABELS[idx], Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
-                    playMediaFast(pos, aId, sId, true);
+                    playMediaFast(pos, lastAudioTrackId, lastSpuTrackId, true);
                 }
             }
         });
@@ -1269,13 +1491,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
             final String label = formatTrackLabel(tr, isAudio, tr.id == -1 ? 0 : num++);
             listView.getChildAt(i).setOnClickListener(v -> {
                 if (isAudio) {
-                    lastAudioTrackId = tr.id;
+                    pendingAudioRestore = false;
+                    captureTrackSelection(tracks, tr.id, true);
                     mediaPlayer.setAudioTrack(tr.id);
                     mediaPlayer.setAudioDelay(0L);
                     ensureMusicAudioHealthy();
                     Toast.makeText(this, "Audio: " + label, Toast.LENGTH_SHORT).show();
                 } else {
-                    lastSpuTrackId = tr.id;
+                    pendingSpuRestore = false;
+                    captureTrackSelection(tracks, tr.id, false);
                     mediaPlayer.setSpuTrack(tr.id);
                     Toast.makeText(this, "Subtitle: " + label, Toast.LENGTH_SHORT).show();
                 }
@@ -1353,6 +1577,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
         long resumePos = getSavedWatchPosition();
         if (mediaPlayer == null || libVLC == null || (pausedByLifecycle && mediaPlayer.getLength() <= 0L)) {
             pausedByLifecycle = false;
+            if (!qualityOptions.isEmpty() && selectedQualityIndex >= 0 && selectedQualityIndex < qualityOptions.size()) {
+                activePlayUrl = buildLocalQualityPlaylist(qualityOptions.get(selectedQualityIndex));
+            }
             playMediaFast(resumePos, lastAudioTrackId, lastSpuTrackId, false);
             return;
         }
@@ -1367,7 +1594,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             if (resumePos > 3000L && Math.abs(mediaPlayer.getTime() - resumePos) > 4000L) {
                 mediaPlayer.setTime(resumePos, true);
             }
-            applyAudioAndSubTracks(lastAudioTrackId, lastSpuTrackId);
+            pendingAudioRestore = true;
+            pendingSpuRestore = true;
+            tryRestoreAudioAndSubTracks();
             if (pausedByLifecycle || !mediaPlayer.isPlaying()) {
                 mediaPlayer.play();
             }
