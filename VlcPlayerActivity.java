@@ -39,10 +39,13 @@ import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -68,13 +71,17 @@ public class VlcPlayerActivity extends AppCompatActivity {
         final String shortLabel;
         final String subLabel;
         final String url;
+        final String streamInfLine;
         final int height;
+        final boolean isAuto;
 
-        QualityOption(String shortLabel, String subLabel, String url, int height) {
+        QualityOption(String shortLabel, String subLabel, String url, String streamInfLine, int height, boolean isAuto) {
             this.shortLabel = shortLabel;
             this.subLabel = subLabel;
             this.url = url;
+            this.streamInfLine = streamInfLine;
             this.height = height;
+            this.isAuto = isAuto;
         }
     }
 
@@ -95,6 +102,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String movieDisplayTitle = "JJ Movies";
     private String resumePrefsKey = "";
     private final List<QualityOption> qualityOptions = new ArrayList<>();
+    private final List<String> resolvedAudioMediaLines = new ArrayList<>();
     private int selectedQualityIndex = 0;
 
     private int currentSubFontSize = 16;
@@ -241,6 +249,31 @@ public class VlcPlayerActivity extends AppCompatActivity {
         scheduleHideControls();
     }
 
+    private String buildLocalSingleQualityPlaylist(QualityOption opt) {
+        if (opt == null || opt.isAuto || resolvedAudioMediaLines.isEmpty() || opt.streamInfLine == null || opt.streamInfLine.isEmpty()) {
+            return opt != null ? opt.url : masterVideoUrl;
+        }
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("#EXTM3U\n");
+            sb.append("#EXT-X-VERSION:4\n");
+            sb.append("#EXT-X-INDEPENDENT-SEGMENTS\n");
+            for (String audioLine : resolvedAudioMediaLines) {
+                sb.append(audioLine).append("\n");
+            }
+            sb.append(opt.streamInfLine).append("\n");
+            sb.append(opt.url).append("\n");
+
+            File outFile = new File(getCacheDir(), "jj_selected_quality.m3u8");
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            return Uri.fromFile(outFile).toString();
+        } catch (Exception e) {
+            return opt.url;
+        }
+    }
+
     private void loadHlsQualitiesAsync(final String m3u8Url) {
         if (m3u8Url == null || !m3u8Url.toLowerCase(Locale.US).contains(".m3u8")) return;
 
@@ -268,11 +301,29 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
                 Pattern resPattern = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)", Pattern.CASE_INSENSITIVE);
                 Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+                Pattern uriPattern = Pattern.compile("URI=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
                 URI baseUri = URI.create(m3u8Url);
+
+                List<String> parsedAudioLines = new ArrayList<>();
                 List<QualityOption> parsed = new ArrayList<>();
 
                 for (int i = 0; i < lines.size(); i++) {
                     String cur = lines.get(i);
+
+                    // Preserve separate Dolby/AAC audio tracks with absolute URLs
+                    if (cur.startsWith("#EXT-X-MEDIA:") && cur.toUpperCase(Locale.US).contains("TYPE=AUDIO")) {
+                        Matcher um = uriPattern.matcher(cur);
+                        if (um.find()) {
+                            String relAudioUri = um.group(1);
+                            String absAudioUri = baseUri.resolve(relAudioUri).toString();
+                            String fixedLine = cur.substring(0, um.start(1)) + absAudioUri + cur.substring(um.end(1));
+                            parsedAudioLines.add(fixedLine);
+                        } else {
+                            parsedAudioLines.add(cur);
+                        }
+                        continue;
+                    }
+
                     if (cur.startsWith("#EXT-X-STREAM-INF:")) {
                         String nextUrl = "";
                         for (int j = i + 1; j < lines.size(); j++) {
@@ -319,6 +370,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
                             shortLabel = "480p";
                             subLabel = "Standard";
                             sortRank = 480;
+                        } else if (shortSide >= 300 || rawName.contains("360")) {
+                            shortLabel = "360p";
+                            subLabel = "Data Saver";
+                            sortRank = 360;
                         } else if (longSide > 0) {
                             shortLabel = "240p";
                             subLabel = "Data Saver";
@@ -334,7 +389,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         }
 
                         String resolvedUrl = baseUri.resolve(nextUrl).toString();
-                        parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, sortRank));
+                        parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, cur, sortRank, false));
                     }
                 }
 
@@ -343,11 +398,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 Collections.sort(parsed, (a, b) -> Integer.compare(b.height, a.height));
 
                 final List<QualityOption> finalList = new ArrayList<>();
-                finalList.add(new QualityOption("Auto", "Recommended", m3u8Url, 99999));
+                finalList.add(new QualityOption("Auto", "Recommended", m3u8Url, "", 99999, true));
                 finalList.addAll(parsed);
 
                 runOnUiThread(() -> {
                     if (isActivityFinished) return;
+                    resolvedAudioMediaLines.clear();
+                    resolvedAudioMediaLines.addAll(parsedAudioLines);
                     qualityOptions.clear();
                     qualityOptions.addAll(finalList);
                     selectedQualityIndex = 0;
@@ -412,7 +469,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             final int idx = i;
             final QualityOption opt = qualityOptions.get(i);
             final boolean isSelected = (idx == selectedQualityIndex);
-            final boolean isAutoRow = "Auto".equalsIgnoreCase(opt.shortLabel);
+            final boolean isAutoRow = opt.isAuto;
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -462,7 +519,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 dialog.dismiss();
                 if (idx == selectedQualityIndex) return;
                 selectedQualityIndex = idx;
-                activePlayUrl = opt.url;
+                activePlayUrl = opt.isAuto ? opt.url : buildLocalSingleQualityPlaylist(opt);
                 if (btnQuality != null) btnQuality.setText("⚙ " + opt.shortLabel);
                 long pos = mediaPlayer != null ? mediaPlayer.getTime() : getSavedWatchPosition();
                 int aId = mediaPlayer != null ? mediaPlayer.getAudioTrack() : lastAudioTrackId;
@@ -720,7 +777,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         if (mediaPlayer != null) {
                             if (restoreAudioId != Integer.MIN_VALUE && restoreAudioId != -1) {
                                 mediaPlayer.setAudioTrack(restoreAudioId);
-                            } else if (mediaPlayer.getAudioTrack() == -1) {
+                            }
+                            if (mediaPlayer.getAudioTrack() == -1) {
                                 MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
                                 if (aTracks != null) {
                                     for (MediaPlayer.TrackDescription tr : aTracks) {
