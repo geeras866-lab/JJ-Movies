@@ -351,11 +351,19 @@ public class VlcPlayerActivity extends AppCompatActivity {
         List<String> updated = new ArrayList<>(resolvedAudioMediaLines.size());
         for (int i = 0; i < resolvedAudioMediaLines.size(); i++) {
             String line = resolvedAudioMediaLines.get(i);
-            String defVal = (i == preferredIdx) ? "DEFAULT=YES" : "DEFAULT=NO";
+            boolean isPref = (i == preferredIdx);
+            String defVal = isPref ? "DEFAULT=YES" : "DEFAULT=NO";
+            String autoVal = isPref ? "AUTOSELECT=YES" : "AUTOSELECT=NO";
+
             if (line.toUpperCase(Locale.US).contains("DEFAULT=")) {
                 line = line.replaceAll("(?i)DEFAULT=(YES|NO)", defVal);
             } else {
                 line = line + "," + defVal;
+            }
+            if (line.toUpperCase(Locale.US).contains("AUTOSELECT=")) {
+                line = line.replaceAll("(?i)AUTOSELECT=(YES|NO)", autoVal);
+            } else {
+                line = line + "," + autoVal;
             }
             updated.add(line);
         }
@@ -1027,6 +1035,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     }
                 }
                 tryRestoreAudioAndSubTracks();
+                handler.postDelayed(this::tryRestoreAudioAndSubTracks, 400);
+                handler.removeCallbacks(clearPendingTrackRestoreRunnable);
+                handler.postDelayed(clearPendingTrackRestoreRunnable, 3000);
                 scheduleHideControls();
             } else if (event.type == MediaPlayer.Event.ESAdded) {
                 tryRestoreAudioAndSubTracks();
@@ -1066,7 +1077,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         pendingSpuRestore = true;
 
         handler.removeCallbacks(clearPendingTrackRestoreRunnable);
-        handler.postDelayed(clearPendingTrackRestoreRunnable, 4500);
 
         String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
         Media media = new Media(libVLC, Uri.parse(targetUrl));
