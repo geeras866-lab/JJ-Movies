@@ -221,10 +221,10 @@ hr{border-color:#303a50;margin:24px 0}
         <label for="trailerUrl">Trailer URL</label>
         <input id="trailerUrl" type="url">
 
-        <!-- 🎬 OPTIONAL IN-APP STREAMING LINKS -->
+        <!-- OPTIONAL IN-APP STREAMING LINKS -->
         <div class="stream-box" id="movieStreamBox">
           <h3 style="color:#ff3867; margin-bottom:6px;">▶ Watch Online - Streaming Servers (Optional)</h3>
-          <p class="muted" style="margin-top:0;">Backblaze B2 filename (<code>Movie_2026_1080p.mkv</code> or <code>b2_1/Movie_2026_1080p.mkv</code>), Worker URL, Pixeldrain (<code>https://pixeldrain.com/u/...</code>), leda Direct (<code>.mp4</code>/<code>.mkv</code>/<code>.m3u8</code>) links ivvandi. Khali ga vadilesthe Watch Online button kanipinchadu.</p>
+          <p class="muted" style="margin-top:0;">Backblaze B2 filename (<code>Movie_2026_1080p.mkv</code> or <code>b2_1/Movie_2026_1080p.mkv</code>), Worker URL, Pixeldrain (<code>https://pixeldrain.com/u/...</code>), leda Direct (<code>.mp4</code>/<code>.mkv</code>/<code>.m3u8</code>) links ivvandi. Khali ga vadilesthe Coming Soon / Downloads matrame kanipistundi.</p>
 
           <label for="streamUrl1">⚡ Server 1 (B2 Filename or Stream URL)</label>
           <input id="streamUrl1" type="text" placeholder="Movie_2026_1080p.mkv or https://pixeldrain.com/u/...">
@@ -235,6 +235,9 @@ hr{border-color:#303a50;margin:24px 0}
 
         <label for="description">Description</label>
         <textarea id="description"></textarea>
+
+        <label for="screenshotsInput">Manual Screenshots URLs (Optional — Pre-DVD / CAM / Coming Soon, one URL per line)</label>
+        <textarea id="screenshotsInput" placeholder="https://example.com/shot1.jpg&#10;https://example.com/shot2.jpg"></textarea>
 
         <label class="checkline">
           <input id="pinned" type="checkbox"> Pin to homepage
@@ -862,6 +865,7 @@ hr{border-color:#303a50;margin:24px 0}
       category: document.getElementById("categoryInput").value.trim() || null,
       poster_url: safeHttpUrl(document.getElementById("poster").value.trim()) || null,
       description: document.getElementById("description").value.trim() || null,
+      screenshots: document.getElementById("screenshotsInput").value.trim() || null,
       trailer_url: safeHttpUrl(document.getElementById("trailerUrl").value.trim()) || null,
       stream_url_1: normalizeStreamInputUrl(document.getElementById("streamUrl1").value) || null,
       stream_url_2: normalizeStreamInputUrl(document.getElementById("streamUrl2").value) || null,
@@ -1205,6 +1209,7 @@ hr{border-color:#303a50;margin:24px 0}
       document.getElementById("streamUrl1").value = movie.stream_url_1 || "";
       document.getElementById("streamUrl2").value = movie.stream_url_2 || "";
       document.getElementById("description").value = movie.description || "";
+      document.getElementById("screenshotsInput").value = movie.screenshots || "";
       document.getElementById("pinned").checked = !!movie.is_pinned;
       document.getElementById("pinLabel").value = movie.pin_label || "";
       document.getElementById("published").checked = !!movie.is_published;
@@ -1469,4 +1474,3 @@ hr{border-color:#303a50;margin:24px 0}
 </script>
 </body>
 </html>
-Admin html
