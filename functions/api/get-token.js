@@ -1,3 +1,39 @@
+const ALLOWED_ORIGINS = [
+  "https://jj-movies.pages.dev",
+  "http://localhost",
+  "https://localhost",
+  "capacitor://localhost"
+];
+
+function isAllowedOriginOrReferer(request) {
+  const origin = String(request.headers.get("Origin") || "").trim();
+  const referer = String(request.headers.get("Referer") || "").trim();
+  const xReq = String(request.headers.get("X-Requested-With") || "").trim();
+  const secFetchDest = String(request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+  const secFetchMode = String(request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
+
+  // Block direct browser navigation / copy-paste in address bar
+  if (secFetchDest === "document" || secFetchMode === "navigate") {
+    return false;
+  }
+
+  // Require custom header from our app/frontend
+  if (xReq !== "JJMovies") {
+    return false;
+  }
+
+  if (origin && origin !== "null" && !ALLOWED_ORIGINS.some((o) => origin.startsWith(o))) {
+    return false;
+  }
+  if (referer && !ALLOWED_ORIGINS.some((o) => referer.startsWith(o))) {
+    return false;
+  }
+  if (!origin && !referer) {
+    return false;
+  }
+  return true;
+}
+
 async function getActiveWorkerUrl(env) {
   const vaultUrl = String(env.VAULT_SUPABASE_URL || env.MAIN_SB_URL || "").trim();
   const vaultKey = String(
@@ -19,14 +55,12 @@ async function getActiveWorkerUrl(env) {
       }
 
       const res = await fetch(endpoint, { cache: "no-store", headers });
-
       if (res.ok) {
         const rows = await res.json();
         const activeUrl =
           rows && rows[0] && rows[0].stream_url
             ? String(rows[0].stream_url).trim()
             : "";
-
         if (activeUrl && /^https?:\/\//i.test(activeUrl)) {
           return activeUrl.replace(/\/+$/, "");
         }
@@ -41,7 +75,6 @@ function extractPrivateB2Path(rawUrl) {
   const val = String(rawUrl || "").trim();
   if (!val) return "";
 
-  // 1. Handle fake https://b2_1/filename format
   const b2Fake = val.match(/^https?:\/\/(b2_[a-zA-Z0-9_-]+)\/(.+)$/i);
   if (b2Fake) {
     let pathPart = b2Fake[2].split("?")[0];
@@ -49,7 +82,6 @@ function extractPrivateB2Path(rawUrl) {
     return b2Fake[1] + "/" + pathPart;
   }
 
-  // 2. Handle old *.workers.dev/b2_1/filename format
   if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) {
     try {
       const u = new URL(val);
@@ -59,12 +91,10 @@ function extractPrivateB2Path(rawUrl) {
     }
   }
 
-  // 3. Plain path (e.g. b2_1/filename.mkv or filename.mkv)
   if (!/^https?:\/\//i.test(val)) {
     return val.replace(/^\/+/, "");
   }
 
-  // Real external URL (Filemoon, Pixeldrain, etc.)
   return "";
 }
 
@@ -81,7 +111,6 @@ async function resolveStreamPathById(env, id, episodeId, server) {
     "Content-Type": "application/json",
     "Cache-Control": "no-store"
   };
-
   if (sbKey.startsWith("eyJ")) {
     headers.Authorization = "Bearer " + sbKey;
   }
@@ -127,22 +156,27 @@ async function resolveStreamPathById(env, id, episodeId, server) {
 
 export async function onRequestGet(context) {
   const { env, request } = context;
+
+  if (!isAllowedOriginOrReferer(request)) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
   const url = new URL(request.url);
   const id = String(url.searchParams.get("id") || "").trim();
   const episodeId = String(url.searchParams.get("episode_id") || "").trim();
   const server = String(url.searchParams.get("server") || "1").trim();
 
-  let file = "";
-
-  if (episodeId || id) {
-    file = await resolveStreamPathById(env, id, episodeId, server);
+  if (!id && !episodeId) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
   }
 
-  if (!file) {
-    const rawFile = url.searchParams.get("file") || url.searchParams.get("ref") || "";
-    file = rawFile.trim();
-  }
-
+  const file = await resolveStreamPathById(env, id, episodeId, server);
   if (!file) {
     return new Response(JSON.stringify({ error: "Stream not found" }), {
       status: 404,
@@ -150,10 +184,7 @@ export async function onRequestGet(context) {
     });
   }
 
-  // Check if it's a private B2 / Worker file first
   const privateB2Path = extractPrivateB2Path(file);
-
-  // If NOT a private B2 file, it's a real external link (Filemoon, etc.) -> Return directly
   if (!privateB2Path) {
     return new Response(JSON.stringify({ url: file, type: "external" }), {
       status: 200,
@@ -197,7 +228,7 @@ export async function onRequestGet(context) {
       JSON.stringify({ url: data.url, expiresAt: data.expiresAt }),
       { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
     );
-  } catch (err) {
+  } catch (_) {
     return new Response(
       JSON.stringify({ error: "Failed to reach stream worker" }),
       { status: 502, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
