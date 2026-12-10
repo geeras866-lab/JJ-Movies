@@ -2,71 +2,92 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090d18">
-  <title>JJ Movies | Discover Movies</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="tv.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#080d18">
+  <title>JJ Movies | Premium OTT Hub</title>
+  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="tv.css?v=15">
 </head>
 <body>
+  <!-- Prominent Header -->
   <header class="topbar">
-    <a href="#" class="logo">
+    <a href="#home" class="logo">
       <span class="logo-box">JJ</span>
       <span class="logo-text">MOVIES</span>
     </a>
+
     <div class="brand-divider"></div>
     <span class="tagline">Premium OTT Hub</span>
 
     <div class="top-nav-right">
       <nav>
         <a href="#home" class="active">⌂ Home</a>
-        <a href="#collection">▦ Categories</a>
+        <a href="#collection">▦ Collection</a>
         <a href="#about">ⓘ About</a>
       </nav>
       <a href="./jj-movies.apk" id="navAppDownloadLink" class="nav-download-app jj-apk-btn" download>
-        <span>App</span>
+        <span>⬇ App</span>
       </a>
-      <a href="./jj-movies-tv.apk" id="navTvDownloadLink" class="nav-download-app jj-apk-btn" download style="border-color:#a855f7;background:rgba(168,85,247,0.15);">
+      <a href="./jj-movies-tv.apk" id="navTvDownloadLink" class="nav-download-app jj-apk-btn tv-btn" download>
         <span>📺 TV</span>
       </a>
     </div>
   </header>
 
-  <!-- Hero Spotlight Carousel -->
+  <!-- Top Scrolling Important Message Strip (Marquee) -->
+  <div id="jjTopMarqueeBar" class="jj-marquee-bar" style="display:none;">
+    <span class="jj-marquee-badge">📢 UPDATE</span>
+    <div class="jj-marquee-viewport">
+      <div id="jjTopMarqueeTrack" class="jj-marquee-track"></div>
+    </div>
+    <a id="jjTopMarqueeAction" class="jj-marquee-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open ➜</a>
+    <button type="button" id="jjTopMarqueeClose" class="jj-marquee-close" aria-label="Dismiss">&times;</button>
+  </div>
+
+  <!-- Hero Spotlight Carousel with Prominent JJ MOVIES Brand Highlight -->
   <section class="hero-carousel" id="home">
+    <div class="hero-brand-ribbon">
+      <span class="hero-brand-pill">
+        <span class="hero-jj-mark">JJ</span>
+        <span class="hero-jj-name">MOVIES</span>
+        <span class="hero-jj-sub">ORIGINAL OTT HUB</span>
+      </span>
+    </div>
+
     <div id="bannerCarousel" class="carousel-inner">
       <div class="banner-slide active">
         <div class="banner-backdrop">
-          <img src="https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=1600&q=85" alt="Banner" class="banner-bg-img">
+          <img src="https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=1600&q=85" alt="JJ Movies Banner" class="banner-bg-img">
           <div class="banner-vignette"></div>
         </div>
         <div class="banner-overlay-content">
           <div class="banner-badge-group">
-            <span class="banner-badge-tag crimson">POPULAR</span>
+            <span class="banner-badge-tag crimson">FEATURED</span>
+            <span class="banner-badge-tag">DOLBY 5.1</span>
             <span class="banner-badge-tag">ULTRA HD</span>
           </div>
           <h1 class="banner-title">Welcome to <span>JJ Movies</span></h1>
-          <p class="banner-desc">Explore cinema files, high quality prints and grab links on Telegram bot.</p>
-          <div class="banner-action-row" style="flex-wrap:wrap;">
-            <a href="#collection" class="btn-banner-primary">⚡ Explore collection</a>
+          <p class="banner-desc">Instant HD streaming, Dolby Atmos / 5.1 surround audio, and fast Telegram quality prints.</p>
+          <div class="banner-action-row">
+            <a href="#collection" class="btn-banner-primary">▶ Explore Movies</a>
             <a href="./jj-movies.apk" id="bannerAppDownloadLink" class="btn-banner-secondary jj-apk-btn" download>⬇ Android App</a>
-            <a href="./jj-movies-tv.apk" id="bannerTvDownloadLink" class="btn-banner-secondary jj-apk-btn" download style="border-color:#a855f7;background:rgba(168,85,247,0.2);">📺 TV App</a>
+            <a href="./jj-movies-tv.apk" id="bannerTvDownloadLink" class="btn-banner-secondary jj-apk-btn tv-btn" download>📺 TV App</a>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Spotlight Bottom Floating Search Bar -->
+  <!-- Floating Search Bar -->
   <div class="spotlight-search-container">
     <div class="spotlight-search-box">
       <span class="search-lens-icon">🔍</span>
-      <input type="text" id="searchInput" placeholder="Search any movie, language, actor..." autocomplete="off">
-      <button id="clearSearchBtn" class="clear-search-btn" style="display:none;" onclick="clearLiveSearch()">✕</button>
+      <input type="text" id="searchInput" placeholder="Search any movie, series, category..." autocomplete="off">
+      <button type="button" id="clearSearchBtn" class="clear-search-btn" style="display:none;" onclick="clearLiveSearch()">✕</button>
     </div>
   </div>
 
-  <!-- Instant Search Results Section (Shown only when searching) -->
+  <!-- Instant Search Results -->
   <section id="searchResultsSection" class="search-results-section" style="display:none;">
     <div class="collection-heading">
       <h2 id="searchResultsTitle">Search Results</h2>
@@ -75,23 +96,42 @@
     <div id="searchGrid" class="movie-grid"></div>
   </section>
 
-  <!-- Main Default Content (Hidden during search) -->
+  <!-- Main Content -->
   <div id="mainContentWrapper">
-    <!-- Horizontal Category Menu -->
+    <!-- Category Filter Chips -->
     <div class="menu-bar" id="categoryMenu">
-      <button class="menu-btn active" onclick="filterByCustomCategory('all', this)">ALL</button>
-      <button class="menu-btn" onclick="filterByCustomCategory('Marvel', this)">MARVEL</button>
-      <button class="menu-btn" onclick="filterByCustomCategory('DC', this)">DC</button>
-      <button class="menu-btn" onclick="filterByCustomCategory('Jurassic', this)">JURASSIC</button>
+      <button type="button" class="menu-btn active" onclick="filterByCustomCategory('all', this)">ALL</button>
+      <button type="button" class="menu-btn" onclick="filterByCustomCategory('Marvel', this)">MARVEL</button>
+      <button type="button" class="menu-btn" onclick="filterByCustomCategory('DC', this)">DC</button>
+      <button type="button" class="menu-btn" onclick="filterByCustomCategory('Jurassic', this)">JURASSIC</button>
     </div>
 
+    <!-- Pinned Horizontal Shelf -->
+    <section id="jjPinnedSection" class="jj-shelf-section" style="display:none;">
+      <div class="shelf-heading">
+        <h2>📌 Pinned Highlights</h2>
+        <span id="jjPinnedCount" class="shelf-count">0 titles</span>
+      </div>
+      <div id="jjPinnedRow" class="jj-horizontal-row"></div>
+    </section>
+
+    <!-- Recent Updates Horizontal Shelf -->
+    <section id="jjRecentUpdatesSection" class="jj-shelf-section" style="display:none;">
+      <div class="shelf-heading">
+        <h2>🔥 Recent Updates</h2>
+        <span id="jjRecentCount" class="shelf-count">Latest</span>
+      </div>
+      <div id="jjRecentUpdatesRow" class="jj-horizontal-row"></div>
+    </section>
+
+    <!-- Main Movie Collection Grid -->
     <main class="container" id="collection">
       <div class="collection-heading">
-        <h2>Movie Collection</h2>
-        <span id="movieCount">0 movies</span>
+        <h2>🎬 Movie Collection</h2>
+        <span id="movieCount">0 titles</span>
       </div>
 
-      <!-- Hidden native filter selectors for compatibility -->
+      <!-- Hidden filter selectors for JS compatibility -->
       <div style="display:none;">
         <select id="genreFilter" aria-label="Filter by category">
           <option value="all">All Categories</option>
@@ -101,7 +141,6 @@
         </select>
       </div>
 
-      <!-- Movie Grid -->
       <div id="movieGrid" class="movie-grid"></div>
 
       <p id="emptyMessage" class="empty-message" hidden>
@@ -111,39 +150,38 @@
   </div>
 
   <section class="about-section" id="about">
-    <h2>Welcome to JJ Movies</h2>
+    <h2>JJ Movies</h2>
     <p>
-      Explore movie information, categories, quality options
-      and available download sources.
+      Stream movies and web series in crisp HD with Dolby Atmos / 5.1 surround audio or grab quality prints via Telegram.
     </p>
   </section>
 
   <footer>
-    <a href="#" class="footer-logo">
+    <a href="#home" class="footer-logo">
       <span class="logo-box">JJ</span>
       <span class="logo-text">MOVIES</span>
     </a>
     <p>Your Movie Library · © 2026 JJ Movies</p>
-    <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+    <div class="footer-app-row">
       <a href="./jj-movies.apk" id="footerAppDownloadLink" class="footer-app-link jj-apk-btn" download>
         ⬇ Download Android App
       </a>
-      <a href="./jj-movies-tv.apk" id="footerTvDownloadLink" class="footer-app-link jj-apk-btn" download style="border-color:#a855f7;background:rgba(168,85,247,0.15);">
+      <a href="./jj-movies-tv.apk" id="footerTvDownloadLink" class="footer-app-link jj-apk-btn tv-btn" download>
         📺 Download TV App
       </a>
     </div>
   </footer>
 
-  <!-- OTT Dark Blur Modal -->
+  <!-- Details Modal -->
   <div id="movieModal" class="modal" hidden>
     <div class="modal-content">
-      <button id="closeModal" class="close-button" aria-label="Close">&times;</button>
+      <button type="button" id="closeModal" class="close-button" aria-label="Close">&times;</button>
       <div id="modalDetails"></div>
     </div>
   </div>
 
-  <script src="app.js?v=12"></script>
-  <script src="tv.js"></script>
+  <script src="app.js?v=15"></script>
+  <script src="tv.js?v=15"></script>
   <script>
     function filterByCustomCategory(category, btnElement) {
       document.querySelectorAll('#categoryMenu .menu-btn').forEach(function(btn) {
@@ -167,6 +205,6 @@
   </script>
 
   <!-- Cloudflare Web Analytics -->
-  <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "9d70c824b627424b8b486d665627804c"}'></script>
+  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "9d70c824b627424b8b486d665627804c"}'></script>
 </body>
 </html>
