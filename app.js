@@ -18,7 +18,7 @@ var currentActiveStreamUrl = "";
 var currentActiveMovieTitle = "JJ Movies";
 var currentActiveResumeKey = "";
 var jjActiveHls = null;
-var MOVIES_CACHE_KEY = "jj_movies_cache_v2";
+var MOVIES_CACHE_KEY = "jj_movies_cache_v3";
 
 // ---------- Environment Detection ----------
 function isTvAppMode() {
@@ -953,40 +953,171 @@ async function showMovieDetails(movieId) {
 }
 window.showMovieDetails = showMovieDetails;
 
-// ---------- Top Scrolling Marquee Messages ----------
+// ---------- Startup Important Message Popup ([WEB] / [APP] / [ALL]) ----------
+function extractNoticeButton(rawMsg) {
+  var text = String(rawMsg || "");
+  var match = text.match(/\n?\|\|BTN:\s*([^|\n]+?)\s*\|\s*(https?:\/\/\S+)\s*$/i);
+  if (!match) return { cleanMessage: text.trim(), btnLabel: "", btnUrl: "" };
+  var cleanUrl = safeURL(match[2].trim());
+  return {
+    cleanMessage: text.replace(match[0], "").trim(),
+    btnLabel: String(match[1] || "").trim(),
+    btnUrl: /^https?:\/\//i.test(cleanUrl) ? cleanUrl : ""
+  };
+}
+
+function pickTargetedImportantMessage(messagesList) {
+  if (!Array.isArray(messagesList) || !messagesList.length) return null;
+  var inApp = isRunningInsideApk();
+
+  function stripTag(t) {
+    return String(t || "").replace(/^\s*\[(WEB|APP|ALL|NOTICE)\]\s*/i, "").trim();
+  }
+
+  var targeted = messagesList.find(function (m) {
+    var rawTitle = String(m.title || "").trim();
+    return inApp ? /^\s*\[APP\]/i.test(rawTitle) : /^\s*\[WEB\]/i.test(rawTitle);
+  });
+
+  var chosen = targeted || messagesList.find(function (m) {
+    return !/^\s*\[(WEB|APP|NOTICE|TV)\]/i.test(String(m.title || "").trim());
+  });
+
+  if (!chosen) return null;
+  return Object.assign({}, chosen, {
+    title: stripTag(chosen.title) || "JJ Movies Update",
+    isAppNotice: inApp
+  });
+}
+
+function renderStartupNoticeModal(msgItem) {
+  if (window.__JJ_APP_BLOCKED || isTvAppMode()) return;
+  if (!msgItem || !msgItem.title) return;
+
+  var inApp = Boolean(msgItem.isAppNotice);
+  var hideKey = "jj_imp_hide_" + (inApp ? "app_" : "web_") + String(msgItem.id || "");
+  try {
+    var hiddenUntil = Number(localStorage.getItem(hideKey) || 0);
+    if (hiddenUntil && Date.now() < hiddenUntil) return;
+  } catch (e) {}
+
+  if (document.getElementById("jjStartupNoticeModal")) return;
+
+  if (!document.getElementById("jjNoticeModalStyles")) {
+    var st = document.createElement("style");
+    st.id = "jjNoticeModalStyles";
+    st.textContent =
+      ".jj-notice-backdrop{position:fixed;inset:0;background:rgba(4,8,16,.65);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;}" +
+      ".jj-notice-card{width:100%;max-width:400px;background:#111318;border:1px solid rgba(255,36,80,.35);border-radius:18px;padding:20px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,.9);}" +
+      ".jj-notice-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}" +
+      ".jj-notice-badge{background:#ff2450;color:#fff;font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 10px;border-radius:999px;}" +
+      ".jj-notice-x{background:rgba(255,255,255,.1);border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:18px;}" +
+      ".jj-notice-title{margin:0 0 8px;font-size:19px;font-weight:800;color:#fff;}" +
+      ".jj-notice-body{margin:0 0 14px;font-size:13px;line-height:1.55;color:#cbd5e1;white-space:pre-line;}" +
+      ".jj-notice-action{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:linear-gradient(135deg,rgba(255,36,80,.2),rgba(255,107,0,.15));border:1px solid rgba(255,36,80,.5);border-radius:12px;text-decoration:none;color:#fff;font-weight:800;font-size:14px;margin-bottom:12px;}" +
+      ".jj-notice-foot{display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.04);border-radius:10px;padding:10px 14px;}" +
+      ".jj-notice-dismiss{background:none;border:none;color:#e2e8f0;font-weight:700;font-size:13px;cursor:pointer;padding:0;}";
+    document.head.appendChild(st);
+  }
+
+  var parsedMsg = extractNoticeButton(msgItem.message);
+  var fallbackUrl = msgItem.link_url ? safeURL(msgItem.link_url) : "";
+  var finalBtnUrl = parsedMsg.btnUrl || (/^https?:\/\//i.test(fallbackUrl) ? fallbackUrl : "");
+  var finalBtnLabel = parsedMsg.btnLabel || "Open Link";
+
+  var actionHTML = finalBtnUrl
+    ? '<a class="jj-notice-action" href="' + escapeHTML(finalBtnUrl) + '" target="_blank" rel="noopener noreferrer">' +
+        '<span>' + escapeHTML(finalBtnLabel) + '</span><span>→</span>' +
+      '</a>'
+    : "";
+
+  var wrap = document.createElement("div");
+  wrap.id = "jjStartupNoticeModal";
+  wrap.className = "jj-notice-backdrop";
+  wrap.innerHTML =
+    '<div class="jj-notice-card">' +
+      '<div class="jj-notice-top">' +
+        '<span class="jj-notice-badge">📢 IMPORTANT MESSAGE</span>' +
+        '<button type="button" class="jj-notice-x" id="jjNoticeCloseX">&times;</button>' +
+      '</div>' +
+      '<h3 class="jj-notice-title">' + escapeHTML(msgItem.title) + '</h3>' +
+      (parsedMsg.cleanMessage ? '<p class="jj-notice-body">' + escapeHTML(parsedMsg.cleanMessage) + '</p>' : '') +
+      actionHTML +
+      '<div class="jj-notice-foot">' +
+        '<button type="button" class="jj-notice-dismiss" id="jjNoticeDismissBtn">Dismiss</button>' +
+        '<span style="font-size:11px;color:#64748b;">hide for 7d</span>' +
+      '</div>' +
+    '</div>';
+
+  function closeNotice(hide7d) {
+    if (hide7d) {
+      try { localStorage.setItem(hideKey, String(Date.now() + 7 * 24 * 3600 * 1000)); } catch (e) {}
+    }
+    if (wrap && wrap.parentNode) wrap.remove();
+  }
+
+  document.body.appendChild(wrap);
+  document.getElementById("jjNoticeCloseX").addEventListener("click", function () { closeNotice(false); });
+  document.getElementById("jjNoticeDismissBtn").addEventListener("click", function () { closeNotice(true); });
+  wrap.addEventListener("click", function (e) { if (e.target === wrap) closeNotice(false); });
+}
+window.renderStartupNoticeModal = renderStartupNoticeModal;
+
+// ---------- Separate Notices Bar ([NOTICE]) vs Important Messages Popup ----------
 function loadMessages() {
   var bar = document.getElementById("jjTopMarqueeBar");
   var track = document.getElementById("jjTopMarqueeTrack");
-  var action = document.getElementById("jjTopMarqueeAction");
   var closeBtn = document.getElementById("jjTopMarqueeClose");
-  if (!bar || !track) return;
 
   if (closeBtn && !closeBtn.dataset.bound) {
     closeBtn.dataset.bound = "1";
-    closeBtn.addEventListener("click", function () { bar.style.display = "none"; });
+    closeBtn.addEventListener("click", function () {
+      if (bar) bar.style.display = "none";
+    });
   }
 
   fetchFromApi("messages")
     .then(function (data) {
-      var list = (Array.isArray(data) ? data : []).filter(function (m) {
+      var published = (Array.isArray(data) ? data : []).filter(function (m) {
         return m && m.is_published !== false && !/^\s*\[TV\]/i.test(String(m.title || ""));
       });
-      if (!list.length) { bar.style.display = "none"; return; }
 
-      var combined = list.map(function (m) {
-        var t = String(m.title || "").replace(/^\s*\[(WEB|APP|ALL|NOTICE)\]\s*/i, "").trim();
-        var body = String(m.message || "").replace(/\n?\|\|BTN:.*$/i, "").trim();
-        return "⚡ " + t + (body ? " — " + body : "");
-      }).join("     •     ");
-
-      track.textContent = combined;
-      var firstLink = list.find(function (m) { return m.link_url; });
-      if (action && firstLink && firstLink.link_url) {
-        action.href = safeURL(firstLink.link_url);
-        action.style.display = "inline-block";
-      } else if (action) {
-        action.style.display = "none";
+      // 1. Important Messages -> Startup Popup ([WEB], [APP], [ALL])
+      var importantList = published.filter(function (m) {
+        return !/^\s*\[NOTICE\]/i.test(String(m.title || ""));
+      });
+      var popupItem = pickTargetedImportantMessage(importantList);
+      if (popupItem && !window.__JJ_APP_BLOCKED) {
+        renderStartupNoticeModal(popupItem);
       }
+
+      // 2. Notices -> Top Scrolling Bar ([NOTICE] only, with individual working links)
+      var noticeList = published.filter(function (m) {
+        return /^\s*\[NOTICE\]/i.test(String(m.title || ""));
+      });
+
+      if (!bar || !track || !noticeList.length) {
+        if (bar) bar.style.display = "none";
+        return;
+      }
+
+      track.innerHTML = noticeList.map(function (m) {
+        var cleanTitle = String(m.title || "").replace(/^\s*\[NOTICE\]\s*/i, "").trim();
+        var parsed = extractNoticeButton(m.message);
+        var linkHref = parsed.btnUrl || (m.link_url ? safeURL(m.link_url) : "");
+        var linkText = parsed.btnLabel || "Open ↗";
+
+        return (
+          '<span class="jj-marquee-item">' +
+            '<span>📌 <strong>' + escapeHTML(cleanTitle) + '</strong>' +
+            (parsed.cleanMessage ? ': ' + escapeHTML(parsed.cleanMessage) : '') + '</span>' +
+            (linkHref
+              ? '<a class="jj-marquee-item-link" href="' + escapeHTML(linkHref) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(linkText) + '</a>'
+              : '') +
+          '</span>'
+        );
+      }).join("");
+
       bar.style.display = "flex";
     })
     .catch(function () {});
@@ -1024,7 +1155,19 @@ var closeModalBtn = document.getElementById("closeModal");
 if (closeModalBtn) closeModalBtn.addEventListener("click", closeMovieModal);
 if (movieModal) movieModal.addEventListener("click", function (e) { if (e.target === movieModal) closeMovieModal(); });
 
+document.addEventListener("keydown", function (event) {
+  if (event.key === "Escape") {
+    if (window.__JJ_APP_BLOCKED) return;
+    var noticeModal = document.getElementById("jjStartupNoticeModal");
+    if (noticeModal) noticeModal.remove();
+    closeInAppPlayer();
+    closeMovieModal();
+  }
+});
+
 window.addEventListener("popstate", function () {
+  var noticeModal = document.getElementById("jjStartupNoticeModal");
+  if (noticeModal) { noticeModal.remove(); return; }
   var vModal = document.getElementById("inAppVideoModal");
   if (vModal && vModal.style.display === "flex") { closeInAppPlayer(true); return; }
   if (movieModal && !movieModal.hidden) movieModal.hidden = true;
@@ -1035,7 +1178,7 @@ function showOfflineBar() {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "jjOfflineBar";
-    bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:14px;z-index:99999;background:#ff2450;color:#fff;font-size:12px;font-weight:700;text-align:center;padding:10px 14px;border-radius:10px;";
+    bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:70px;z-index:99999;background:#ff2450;color:#fff;font-size:12px;font-weight:700;text-align:center;padding:10px 14px;border-radius:10px;";
     bar.textContent = "📡 No internet connection.";
     document.body.appendChild(bar);
   }
