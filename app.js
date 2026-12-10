@@ -18,7 +18,7 @@ var currentActiveStreamUrl = "";
 var currentActiveMovieTitle = "JJ Movies";
 var currentActiveResumeKey = "";
 var jjActiveHls = null;
-var MOVIES_CACHE_KEY = "jj_movies_cache_v3";
+var MOVIES_CACHE_KEY = "jj_movies_cache_v4";
 
 // ---------- Environment Detection ----------
 function isTvAppMode() {
@@ -329,7 +329,6 @@ function normalizeStreamUrl(url) {
   if (!u || isDirectVideoFile(u)) return u;
   if (u.indexOf("/e/") !== -1) return u;
 
-  // Convert Filemoon & similar embed hosts from /d/ or /v/ to /e/
   var m = u.match(/^(https?:\/\/[^\/]+)\/(?:d|v)\/([A-Za-z0-9_-]+)(\?.*)?$/i);
   if (m) return m[1] + "/e/" + m[2] + (m[3] || "");
 
@@ -479,7 +478,6 @@ async function openServerSelection(title, s1, s2, meta) {
   if (s2) servers.push({ name: "🚀 Server 2", url: s2, serverNum: "2" });
   if (!servers.length) return;
 
-  // Launch Native VLC ONLY if a server is a direct B2 / Pixeldrain / video file
   if (hasNativeVlcBridge()) {
     var vlcServer = servers.find(function (srv) { return isVlcCompatibleStream(srv.url); });
     if (vlcServer) {
@@ -498,7 +496,6 @@ async function openServerSelection(title, s1, s2, meta) {
     }
   }
 
-  // Filemoon / Embed links open cleanly inside the In-App iframe modal
   ensureInAppPlayerModal();
   var modal = document.getElementById("inAppVideoModal");
   var titleElem = document.getElementById("modalMovieTitle");
@@ -670,6 +667,7 @@ function applyMoviesData(data) {
       trailer: safeURL(item.trailer_url || ""),
       stream1: String(item.stream_url_1 || "").trim(),
       stream2: String(item.stream_url_2 || "").trim(),
+      audioBadge: String(item.audio_badge || "").trim(),
       screenshots: parseScreenshotsList(item.screenshots || item.screenshots_text || ""),
       createdAt: item.created_at || ""
     };
@@ -962,6 +960,10 @@ async function showMovieDetails(movieId) {
   var trailerLink = movie.trailer || ("https://www.youtube.com/results?search_query=" + encodeURIComponent(movie.title + " trailer"));
   var seriesMode = isSeries(movie);
   var hasStream = Boolean(movie.stream1 || movie.stream2);
+  var isB2 = isOpaqueStreamRef(movie.stream1) || isOpaqueStreamRef(movie.stream2);
+  var watchSubText = (isB2 && movie.audioBadge)
+    ? ("⚡ Instant HD • " + escapeHTML(movie.audioBadge))
+    : "⚡ Instant HD Streaming";
 
   var screenshotsHTML = "";
   if (movie.screenshots && movie.screenshots.length) {
@@ -979,7 +981,7 @@ async function showMovieDetails(movieId) {
   var watchBlockHTML = (!seriesMode && hasStream)
     ? '<div class="jj-watch-online-hero-wrap">' +
         '<button type="button" onclick="openMoviePlayerById(\'' + escapeHTML(movie.id) + '\')" class="btn-big-watch-online"><span>▶</span> WATCH NOW</button>' +
-        '<div class="jj-watch-subtext">⚡ Instant HD • Dolby Atmos / 5.1 Audio</div>' +
+        '<div class="jj-watch-subtext">' + watchSubText + '</div>' +
       '</div>'
     : "";
 
@@ -1205,7 +1207,6 @@ function loadMessages() {
         return m && m.is_published !== false && !/^\s*\[TV\]/i.test(String(m.title || ""));
       });
 
-      // 1. Important Messages -> Startup Popup ([WEB], [APP], [ALL])
       var importantList = published.filter(function (m) {
         return !/^\s*\[NOTICE\]/i.test(String(m.title || ""));
       });
@@ -1214,7 +1215,6 @@ function loadMessages() {
         renderStartupNoticeModal(popupItem);
       }
 
-      // 2. Notices -> Top Scrolling Bar ([NOTICE] only, with individual working links)
       var noticeList = published.filter(function (m) {
         return /^\s*\[NOTICE\]/i.test(String(m.title || ""));
       });
