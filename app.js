@@ -329,6 +329,7 @@ function normalizeStreamUrl(url) {
   if (!u || isDirectVideoFile(u)) return u;
   if (u.indexOf("/e/") !== -1) return u;
 
+  // Convert Filemoon & similar embed hosts from /d/ or /v/ to /e/
   var m = u.match(/^(https?:\/\/[^\/]+)\/(?:d|v)\/([A-Za-z0-9_-]+)(\?.*)?$/i);
   if (m) return m[1] + "/e/" + m[2] + (m[3] || "");
 
@@ -961,8 +962,8 @@ async function showMovieDetails(movieId) {
   var seriesMode = isSeries(movie);
   var hasStream = Boolean(movie.stream1 || movie.stream2);
   var isB2 = isOpaqueStreamRef(movie.stream1) || isOpaqueStreamRef(movie.stream2);
-  var watchSubText = (isB2 && movie.audioBadge)
-    ? ("⚡ Instant HD • " + escapeHTML(movie.audioBadge))
+  var watchSubText = isB2
+    ? ("⚡ Instant HD • " + escapeHTML(movie.audioBadge || "Dolby 5.1 Audio"))
     : "⚡ Instant HD Streaming";
 
   var screenshotsHTML = "";
@@ -1323,19 +1324,11 @@ function hideOfflineBar() {
 window.addEventListener("offline", showOfflineBar);
 window.addEventListener("online", function () { hideOfflineBar(); loadMovies(); });
 
-loadMovies();
-initSettings();
-
-if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  window.addEventListener("load", function () {
-    navigator.serviceWorker.register("./sw.js").catch(function () {});
-  });
-}
 // ---------- Smart Pull-to-Refresh (Intentional Pull Only) ----------
 (function initPullToRefresh() {
   if (isTvAppMode()) return;
 
-  var THRESHOLD = 95; // Intentional pull distance in px
+  var THRESHOLD = 95;
   var MAX_PULL = 140;
   var startY = 0;
   var startX = 0;
@@ -1386,14 +1379,12 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     var dy = e.touches[0].clientY - startY;
     var dx = Math.abs(e.touches[0].clientX - startX);
 
-    // Ignore horizontal swipes (like Pinned / Recent shelves)
     if (dy <= 0 || dx > dy) {
       pullDist = 0;
       indicator.style.opacity = "0";
       return;
     }
 
-    // Smooth resistance so small touches don't trigger it
     pullDist = Math.min(MAX_PULL, dy * 0.55);
     if (pullDist > 15) {
       indicator.style.opacity = "1";
@@ -1432,3 +1423,12 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     pullDist = 0;
   }, { passive: true });
 })();
+
+loadMovies();
+initSettings();
+
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("./sw.js").catch(function () {});
+  });
+}
