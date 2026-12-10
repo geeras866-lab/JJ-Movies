@@ -258,7 +258,7 @@ function destroyActiveHlsPlayer() {
   }
 }
 
-// ---------- Opaque Server Proxy Helpers ----------
+// ---------- Opaque Server Proxy & Filemoon / Embed Stream Helpers ----------
 async function fetchFromApi(type, params) {
   var query = new URLSearchParams(Object.assign({ type: type }, params || {})).toString();
   var res = await fetch(API_BASE + "/movies?" + query, { cache: "no-store" });
@@ -287,17 +287,29 @@ async function fetchSignedStreamUrl(meta) {
   if (!res.ok) throw new Error("Stream unavailable (" + res.status + ")");
   var data = await res.json();
   if (!data || !data.url) throw new Error("Invalid stream response");
-  return String(data.url).trim();
+  var resolved = String(data.url).trim();
+  if (data.type === "external") {
+    return normalizeStreamUrl(resolved);
+  }
+  return resolved;
 }
 
 function isDirectVideoFile(url) {
   if (!url) return false;
-  return /\/(?:s|h)\//i.test(url) || /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(url) || /pixeldrain\.com\/api\/file\//i.test(url);
+  var val = String(url).trim();
+  if (/[?&]sig=/i.test(val)) return true;
+  if (/\/h\/\d+\/[a-f0-9]+\//i.test(val)) return true;
+  if (/pixeldrain\.com\/api\/file\//i.test(val)) return true;
+  return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(val);
 }
 
 function isOpaqueStreamRef(val) {
   var s = String(val || "").trim();
-  return s === "stream/hd" || (s !== "" && !/^https?:\/\//i.test(s));
+  if (!s) return false;
+  if (s === "stream/hd") return true;
+  if (/^https?:\/\//i.test(s)) return false;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s)) return false;
+  return true;
 }
 
 function extractPixeldrainId(rawUrl) {
@@ -307,15 +319,38 @@ function extractPixeldrainId(rawUrl) {
   return m ? m[1] : "";
 }
 
+function normalizeStreamUrl(url) {
+  var raw = String(url || "").trim();
+  if (!raw) return "";
+  var pid = extractPixeldrainId(raw);
+  if (pid) return "https://pixeldrain.com/api/file/" + pid;
+
+  var u = safeURL(raw);
+  if (!u || isDirectVideoFile(u)) return u;
+  if (u.indexOf("/e/") !== -1) return u;
+
+  // Convert Filemoon & similar embed hosts from /d/ or /v/ to /e/
+  var m = u.match(/^(https?:\/\/[^\/]+)\/(?:d|v)\/([A-Za-z0-9_-]+)(\?.*)?$/i);
+  if (m) return m[1] + "/e/" + m[2] + (m[3] || "");
+
+  return u.replace(/streamlare\.com\/(v|d)\//i, "streamlare.com/e/");
+}
+
+function isVlcCompatibleStream(rawUrl) {
+  var raw = String(rawUrl || "").trim();
+  if (!raw) return false;
+  if (isOpaqueStreamRef(raw)) return true;
+  if (extractPixeldrainId(raw)) return true;
+  return isDirectVideoFile(normalizeStreamUrl(raw));
+}
+
 async function resolvePlayableUrl(rawUrl, meta) {
   var raw = String(rawUrl || "").trim();
   if (!raw) throw new Error("Empty stream link");
   if (isOpaqueStreamRef(raw)) {
     return fetchSignedStreamUrl(meta);
   }
-  var pid = extractPixeldrainId(raw);
-  if (pid) return "https://pixeldrain.com/api/file/" + pid;
-  return safeURL(raw);
+  return normalizeStreamUrl(raw);
 }
 
 function launchNativeVlc(playableUrl, title) {
@@ -335,7 +370,72 @@ function loadHls(cb) {
   document.head.appendChild(s);
 }
 
-// ---------- In-App Web Player Modal ----------
+// ---------- Fullscreen & Orientation (for Filemoon / Embeds) ----------
+function lockLandscape() {
+  try {
+    var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (P) { P.lock({ orientation: "landscape" }); return; }
+  } catch (e) {}
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock("landscape").catch(function () {});
+  }
+}
+
+function unlockOrientation() {
+  try {
+    var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (P) { P.unlock(); return; }
+  } catch (e) {}
+  if (screen.orientation && screen.orientation.unlock) {
+    try { screen.orientation.unlock(); } catch (e) {}
+  }
+}
+
+function jjFsTarget() {
+  return document.getElementById("vlcInAppIframe") || document.getElementById("vlcInAppPlayer") || document.getElementById("jjPlayerStage");
+}
+
+function isInFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+async function enterTrueFullscreen() {
+  var el = jjFsTarget();
+  if (!el) return;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  } catch (e) {}
+}
+
+async function exitTrueFullscreen() {
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+    else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } catch (e) {}
+  var btn = document.getElementById("jjFullscreenBtn");
+  if (btn) btn.textContent = "⛶ Fullscreen";
+}
+
+function togglePlayerFullscreen() {
+  if (isInFullscreen()) exitTrueFullscreen();
+  else enterTrueFullscreen();
+}
+
+function handleFsChange() {
+  var btn = document.getElementById("jjFullscreenBtn");
+  if (isInFullscreen()) {
+    lockLandscape();
+    if (btn) btn.textContent = "✕ Exit";
+  } else {
+    unlockOrientation();
+    if (btn) btn.textContent = "⛶ Fullscreen";
+  }
+}
+document.addEventListener("fullscreenchange", handleFsChange);
+document.addEventListener("webkitfullscreenchange", handleFsChange);
+
+// ---------- In-App Web / Embed Player Modal ----------
 function ensureInAppPlayerModal() {
   if (document.getElementById("inAppVideoModal")) return;
   var modal = document.createElement("div");
@@ -349,7 +449,10 @@ function ensureInAppPlayerModal() {
           '<span class="jj-vlc-badge">▶ JJ PLAYER</span>' +
           '<h3 id="modalMovieTitle" class="jj-player-title">Playing</h3>' +
         '</div>' +
-        '<button type="button" class="jj-player-close" onclick="closeInAppPlayer()" aria-label="Close">&times;</button>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+          '<button type="button" id="jjFullscreenBtn" onclick="togglePlayerFullscreen()" style="background:linear-gradient(135deg,#ff2450,#ff6b00);border:none;color:#fff;font-size:11px;font-weight:800;padding:6px 10px;border-radius:6px;cursor:pointer;">⛶ Fullscreen</button>' +
+          '<button type="button" class="jj-player-close" onclick="closeInAppPlayer()" aria-label="Close">&times;</button>' +
+        '</div>' +
       '</div>' +
       '<div id="serverSwitchContainer" class="jj-server-bar"></div>' +
       '<div id="jjPlayerStage" class="jj-player-stage"></div>' +
@@ -376,18 +479,26 @@ async function openServerSelection(title, s1, s2, meta) {
   if (s2) servers.push({ name: "🚀 Server 2", url: s2, serverNum: "2" });
   if (!servers.length) return;
 
+  // Launch Native VLC ONLY if a server is a direct B2 / Pixeldrain / video file
   if (hasNativeVlcBridge()) {
-    try {
-      var vlcMeta = Object.assign({}, meta || {}, { server: servers[0].serverNum });
-      var playable = await resolvePlayableUrl(servers[0].url, vlcMeta);
-      currentActiveStreamUrl = playable;
-      launchNativeVlc(playable, cleanTitle);
-    } catch (err) {
-      alert("Stream Error: " + err.message);
+    var vlcServer = servers.find(function (srv) { return isVlcCompatibleStream(srv.url); });
+    if (vlcServer) {
+      try {
+        var vlcMeta = Object.assign({}, meta || {}, { server: vlcServer.serverNum });
+        var playable = await resolvePlayableUrl(vlcServer.url, vlcMeta);
+        currentActiveStreamUrl = playable;
+        if (isDirectVideoFile(playable)) {
+          launchNativeVlc(playable, cleanTitle);
+          return;
+        }
+      } catch (err) {
+        alert("Stream Error: " + err.message);
+        return;
+      }
     }
-    return;
   }
 
+  // Filemoon / Embed links open cleanly inside the In-App iframe modal
   ensureInAppPlayerModal();
   var modal = document.getElementById("inAppVideoModal");
   var titleElem = document.getElementById("modalMovieTitle");
@@ -432,6 +543,12 @@ async function playMovieStream(rawUrl, title, meta) {
   currentActiveStreamUrl = url;
   stage.innerHTML = "";
 
+  if (hasNativeVlcBridge() && isDirectVideoFile(url)) {
+    closeInAppPlayer();
+    launchNativeVlc(url, title || currentActiveMovieTitle);
+    return;
+  }
+
   if (isDirectVideoFile(url)) {
     var video = document.createElement("video");
     video.id = "vlcInAppPlayer";
@@ -469,9 +586,13 @@ async function playMovieStream(rawUrl, title, meta) {
     video.play().catch(function () {});
   } else {
     var iframe = document.createElement("iframe");
+    iframe.id = "vlcInAppIframe";
     iframe.src = url;
     iframe.allowFullscreen = true;
+    iframe.setAttribute("webkitallowfullscreen", "true");
+    iframe.setAttribute("mozallowfullscreen", "true");
     iframe.setAttribute("referrerpolicy", "no-referrer");
+    iframe.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock");
     iframe.style.cssText = "width:100%;height:100%;border:0;";
     stage.appendChild(iframe);
   }
@@ -484,6 +605,7 @@ function closeInAppPlayer(fromPopState) {
     try { vid.pause(); vid.src = ""; } catch (e) {}
   }
   destroyActiveHlsPlayer();
+  exitTrueFullscreen();
   var modal = document.getElementById("inAppVideoModal");
   var stage = document.getElementById("jjPlayerStage");
   if (stage) stage.innerHTML = "";
@@ -496,6 +618,7 @@ function closeInAppPlayer(fromPopState) {
 window.openMoviePlayerById = openMoviePlayerById;
 window.openServerSelection = openServerSelection;
 window.closeInAppPlayer = closeInAppPlayer;
+window.togglePlayerFullscreen = togglePlayerFullscreen;
 
 // ---------- Inject Minimal Player Modal Styles ----------
 (function injectPlayerStyles() {
@@ -1169,7 +1292,15 @@ window.addEventListener("popstate", function () {
   var noticeModal = document.getElementById("jjStartupNoticeModal");
   if (noticeModal) { noticeModal.remove(); return; }
   var vModal = document.getElementById("inAppVideoModal");
-  if (vModal && vModal.style.display === "flex") { closeInAppPlayer(true); return; }
+  if (vModal && vModal.style.display === "flex") {
+    if (isInFullscreen()) {
+      exitTrueFullscreen();
+      try { history.pushState({ jjPlayerOpen: true }, "", window.location.href); } catch (e) {}
+      return;
+    }
+    closeInAppPlayer(true);
+    return;
+  }
   if (movieModal && !movieModal.hidden) movieModal.hidden = true;
 });
 
