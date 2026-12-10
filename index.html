@@ -4,56 +4,42 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#080d18">
-  <title>JJ Movies | Premium OTT Hub</title>
-  <link rel="stylesheet" href="style.css?v=15">
-  <link rel="stylesheet" href="tv.css?v=15">
+  <title>JJ Movies | Premium OTT</title>
+  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="tv.css?v=16">
 </head>
 <body>
-  <!-- Prominent Header -->
+  <!-- Model 3 Topbar (No Profile Icon) -->
   <header class="topbar">
     <a href="#home" class="logo">
       <span class="logo-box">JJ</span>
-      <span class="logo-text">MOVIES</span>
+      <span class="logo-stack">
+        <span class="logo-text">MOVIES</span>
+        <span class="logo-sub">PREMIUM OTT</span>
+      </span>
     </a>
 
-    <div class="brand-divider"></div>
-    <span class="tagline">Premium OTT Hub</span>
-
     <div class="top-nav-right">
-      <nav>
-        <a href="#home" class="active">⌂ Home</a>
-        <a href="#collection">▦ Collection</a>
-        <a href="#about">ⓘ About</a>
-      </nav>
-      <a href="./jj-movies.apk" id="navAppDownloadLink" class="nav-download-app jj-apk-btn" download>
-        <span>⬇ App</span>
-      </a>
       <a href="./jj-movies-tv.apk" id="navTvDownloadLink" class="nav-download-app jj-apk-btn tv-btn" download>
         <span>📺 TV</span>
+      </a>
+      <a href="./jj-movies.apk" id="navAppDownloadLink" class="nav-download-app jj-apk-btn" download>
+        <span>⬇ App</span>
       </a>
     </div>
   </header>
 
-  <!-- Top Scrolling Important Message Strip (Marquee) -->
+  <!-- Slim Top Scrolling Notice Bar ([NOTICE] only, with individual links) -->
   <div id="jjTopMarqueeBar" class="jj-marquee-bar" style="display:none;">
-    <span class="jj-marquee-badge">📢 UPDATE</span>
+    <span class="jj-marquee-badge">📌 NOTICE</span>
     <div class="jj-marquee-viewport">
       <div id="jjTopMarqueeTrack" class="jj-marquee-track"></div>
     </div>
-    <a id="jjTopMarqueeAction" class="jj-marquee-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open ➜</a>
     <button type="button" id="jjTopMarqueeClose" class="jj-marquee-close" aria-label="Dismiss">&times;</button>
   </div>
 
-  <!-- Hero Spotlight Carousel with Prominent JJ MOVIES Brand Highlight -->
+  <!-- Clean Full-Bleed Hero Spotlight (Zero Center Overlap) -->
   <section class="hero-carousel" id="home">
-    <div class="hero-brand-ribbon">
-      <span class="hero-brand-pill">
-        <span class="hero-jj-mark">JJ</span>
-        <span class="hero-jj-name">MOVIES</span>
-        <span class="hero-jj-sub">ORIGINAL OTT HUB</span>
-      </span>
-    </div>
-
     <div id="bannerCarousel" class="carousel-inner">
       <div class="banner-slide active">
         <div class="banner-backdrop">
@@ -63,26 +49,25 @@
         <div class="banner-overlay-content">
           <div class="banner-badge-group">
             <span class="banner-badge-tag crimson">FEATURED</span>
+            <span class="banner-badge-tag">2026</span>
             <span class="banner-badge-tag">DOLBY 5.1</span>
-            <span class="banner-badge-tag">ULTRA HD</span>
           </div>
           <h1 class="banner-title">Welcome to <span>JJ Movies</span></h1>
           <p class="banner-desc">Instant HD streaming, Dolby Atmos / 5.1 surround audio, and fast Telegram quality prints.</p>
           <div class="banner-action-row">
-            <a href="#collection" class="btn-banner-primary">▶ Explore Movies</a>
-            <a href="./jj-movies.apk" id="bannerAppDownloadLink" class="btn-banner-secondary jj-apk-btn" download>⬇ Android App</a>
-            <a href="./jj-movies-tv.apk" id="bannerTvDownloadLink" class="btn-banner-secondary jj-apk-btn tv-btn" download>📺 TV App</a>
+            <a href="#collection" class="btn-banner-primary">▶ Watch Now</a>
+            <a href="#collection" class="btn-banner-secondary">ⓘ Details</a>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Floating Search Bar -->
-  <div class="spotlight-search-container">
+  <!-- Sleek Pill Search Bar -->
+  <div class="spotlight-search-container" id="searchBarSection">
     <div class="spotlight-search-box">
       <span class="search-lens-icon">🔍</span>
-      <input type="text" id="searchInput" placeholder="Search any movie, series, category..." autocomplete="off">
+      <input type="text" id="searchInput" placeholder="Search movies, series, genres..." autocomplete="off">
       <button type="button" id="clearSearchBtn" class="clear-search-btn" style="display:none;" onclick="clearLiveSearch()">✕</button>
     </div>
   </div>
@@ -106,7 +91,7 @@
       <button type="button" class="menu-btn" onclick="filterByCustomCategory('Jurassic', this)">JURASSIC</button>
     </div>
 
-    <!-- Pinned Horizontal Shelf -->
+    <!-- Pinned Highlights Horizontal Row -->
     <section id="jjPinnedSection" class="jj-shelf-section" style="display:none;">
       <div class="shelf-heading">
         <h2>📌 Pinned Highlights</h2>
@@ -115,7 +100,7 @@
       <div id="jjPinnedRow" class="jj-horizontal-row"></div>
     </section>
 
-    <!-- Recent Updates Horizontal Shelf -->
+    <!-- Recent Updates Horizontal Row -->
     <section id="jjRecentUpdatesSection" class="jj-shelf-section" style="display:none;">
       <div class="shelf-heading">
         <h2>🔥 Recent Updates</h2>
@@ -149,14 +134,7 @@
     </main>
   </div>
 
-  <section class="about-section" id="about">
-    <h2>JJ Movies</h2>
-    <p>
-      Stream movies and web series in crisp HD with Dolby Atmos / 5.1 surround audio or grab quality prints via Telegram.
-    </p>
-  </section>
-
-  <footer>
+  <footer id="about">
     <a href="#home" class="footer-logo">
       <span class="logo-box">JJ</span>
       <span class="logo-text">MOVIES</span>
@@ -172,6 +150,26 @@
     </div>
   </footer>
 
+  <!-- Bottom Navigation Bar (4 Clean Tabs — No Profile) -->
+  <nav class="jj-bottom-nav" aria-label="Main navigation">
+    <a href="#home" class="jj-bnav-item active" onclick="setActiveBottomNav(this)">
+      <span class="jj-bnav-icon">🏠</span>
+      <span>Home</span>
+    </a>
+    <a href="#searchBarSection" class="jj-bnav-item" onclick="setActiveBottomNav(this); focusSearchBox();">
+      <span class="jj-bnav-icon">🔍</span>
+      <span>Search</span>
+    </a>
+    <a href="#categoryMenu" class="jj-bnav-item" onclick="setActiveBottomNav(this)">
+      <span class="jj-bnav-icon">▦</span>
+      <span>Categories</span>
+    </a>
+    <a href="#jjRecentUpdatesSection" class="jj-bnav-item" onclick="setActiveBottomNav(this)">
+      <span class="jj-bnav-icon">🔥</span>
+      <span>Updates</span>
+    </a>
+  </nav>
+
   <!-- Details Modal -->
   <div id="movieModal" class="modal" hidden>
     <div class="modal-content">
@@ -180,9 +178,21 @@
     </div>
   </div>
 
-  <script src="app.js?v=15"></script>
-  <script src="tv.js?v=15"></script>
+  <script src="app.js?v=16"></script>
+  <script src="tv.js?v=16"></script>
   <script>
+    function setActiveBottomNav(el) {
+      document.querySelectorAll(".jj-bnav-item").forEach(function (item) {
+        item.classList.remove("active");
+      });
+      if (el) el.classList.add("active");
+    }
+
+    function focusSearchBox() {
+      var inp = document.getElementById("searchInput");
+      if (inp) setTimeout(function () { inp.focus(); }, 180);
+    }
+
     function filterByCustomCategory(category, btnElement) {
       document.querySelectorAll('#categoryMenu .menu-btn').forEach(function(btn) {
         btn.classList.remove('active');
