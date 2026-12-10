@@ -1331,3 +1331,104 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     navigator.serviceWorker.register("./sw.js").catch(function () {});
   });
 }
+// ---------- Smart Pull-to-Refresh (Intentional Pull Only) ----------
+(function initPullToRefresh() {
+  if (isTvAppMode()) return;
+
+  var THRESHOLD = 95; // Intentional pull distance in px
+  var MAX_PULL = 140;
+  var startY = 0;
+  var startX = 0;
+  var pullDist = 0;
+  var isPulling = false;
+  var isRefreshing = false;
+
+  var indicator = document.createElement("div");
+  indicator.id = "jjPtrIndicator";
+  indicator.style.cssText =
+    "position:fixed;top:0;left:50%;transform:translate(-50%,-110%);z-index:99998;" +
+    "background:rgba(13,21,39,0.96);border:1px solid rgba(255,36,80,0.65);color:#fff;" +
+    "font-size:12px;font-weight:800;padding:8px 16px;border-radius:999px;" +
+    "box-shadow:0 8px 24px rgba(0,0,0,0.65);transition:transform 0.2s ease,opacity 0.2s ease;" +
+    "pointer-events:none;white-space:nowrap;opacity:0;";
+  indicator.textContent = "↓ Pull to refresh";
+  document.body.appendChild(indicator);
+
+  function isOverlayOpen() {
+    var vModal = document.getElementById("inAppVideoModal");
+    var nModal = document.getElementById("jjStartupNoticeModal");
+    return Boolean(
+      window.__JJ_APP_BLOCKED ||
+      (movieModal && !movieModal.hidden) ||
+      (vModal && vModal.style.display === "flex") ||
+      nModal
+    );
+  }
+
+  document.addEventListener("touchstart", function (e) {
+    if (isRefreshing || isOverlayOpen()) return;
+    if (window.scrollY > 2 || !e.touches || e.touches.length !== 1) return;
+    startY = e.touches[0].clientY;
+    startX = e.touches[0].clientX;
+    pullDist = 0;
+    isPulling = true;
+    indicator.style.transition = "none";
+  }, { passive: true });
+
+  document.addEventListener("touchmove", function (e) {
+    if (!isPulling || isRefreshing) return;
+    if (window.scrollY > 2) {
+      isPulling = false;
+      indicator.style.opacity = "0";
+      return;
+    }
+
+    var dy = e.touches[0].clientY - startY;
+    var dx = Math.abs(e.touches[0].clientX - startX);
+
+    // Ignore horizontal swipes (like Pinned / Recent shelves)
+    if (dy <= 0 || dx > dy) {
+      pullDist = 0;
+      indicator.style.opacity = "0";
+      return;
+    }
+
+    // Smooth resistance so small touches don't trigger it
+    pullDist = Math.min(MAX_PULL, dy * 0.55);
+    if (pullDist > 15) {
+      indicator.style.opacity = "1";
+      indicator.style.transform = "translate(-50%, " + Math.round(pullDist - 25) + "px)";
+      indicator.textContent = pullDist >= THRESHOLD ? "↻ Release to refresh" : "↓ Pull to refresh";
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchend", function () {
+    if (!isPulling) return;
+    isPulling = false;
+    indicator.style.transition = "transform 0.2s ease, opacity 0.2s ease";
+
+    if (pullDist >= THRESHOLD && !isRefreshing) {
+      isRefreshing = true;
+      indicator.textContent = "⚡ Refreshing...";
+      indicator.style.transform = "translate(-50%, 68px)";
+      indicator.style.opacity = "1";
+
+      Promise.resolve()
+        .then(function () {
+          loadMovies();
+          initSettings();
+        })
+        .finally(function () {
+          setTimeout(function () {
+            isRefreshing = false;
+            indicator.style.transform = "translate(-50%, -110%)";
+            indicator.style.opacity = "0";
+          }, 900);
+        });
+    } else {
+      indicator.style.transform = "translate(-50%, -110%)";
+      indicator.style.opacity = "0";
+    }
+    pullDist = 0;
+  }, { passive: true });
+})();
