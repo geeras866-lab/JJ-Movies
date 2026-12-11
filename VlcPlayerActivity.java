@@ -48,8 +48,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -137,12 +139,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean pendingAudioRestore = false;
     private boolean pendingSpuRestore = false;
 
+    // Gesture states: 0=none, 1=brightness, 2=volume, 3=horizontal seek
     private float touchStartX = 0f;
     private float touchStartY = 0f;
     private int gestureMode = 0;
     private float startBrightness = 0.5f;
     private int startVolume = 0;
     private int maxVolume = 15;
+    private long swipeSeekStartMs = 0L;
+    private long swipeSeekTargetMs = 0L;
+    private long swipeSeekTotalMs = 0L;
 
     private final MediaPlayer.ScaleType[] scaleTypes = {
         MediaPlayer.ScaleType.SURFACE_BEST_FIT,
@@ -196,6 +202,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 }
                 if (current > 3000L && (total <= 0L || current < total - 8000L)) {
                     saveWatchPosition(current, total);
+                }
+                if (!lastAudioDisabled && mediaPlayer.isPlaying() && mediaPlayer.getAudioTrack() <= 0) {
+                    tryRestoreAudioAndSubTracks();
                 }
             }
             handler.postDelayed(this, 500);
@@ -428,7 +437,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 conn.setReadTimeout(8000);
                 conn.setRequestMethod("GET");
                 conn.setRequestProperty("Referer", "https://jj-movies.pages.dev/");
-                conn.setRequestProperty("Accept", "application/vnd.apple.mpegurl, */*");
+                conn.setRequestProperty("Accept", "*/*");
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
 
                 if (conn.getResponseCode() != 200) return;
@@ -448,6 +457,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
                 List<String> parsedAudioLines = new ArrayList<>();
                 List<QualityOption> parsed = new ArrayList<>();
+                Set<String> seenLabels = new HashSet<>();
 
                 for (int i = 0; i < lines.size(); i++) {
                     String cur = lines.get(i);
@@ -497,28 +507,28 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         String subLabel;
                         int sortRank;
                         if (longSide >= 3200 || shortSide >= 1800 || rawNameLow.contains("4k") || rawNameLow.contains("2160")) {
-                            shortLabel = "4K";
-                            subLabel = "Ultra HD";
+                            shortLabel = "4K UHD";
+                            subLabel = "Up to 2160p";
                             sortRank = 2160;
                         } else if (longSide >= 1600 || shortSide >= 960 || rawNameLow.contains("1080")) {
-                            shortLabel = "1080p";
-                            subLabel = "Full HD";
+                            shortLabel = "Full HD";
+                            subLabel = "Up to 1080p";
                             sortRank = 1080;
                         } else if (longSide >= 1100 || shortSide >= 650 || rawNameLow.contains("720")) {
-                            shortLabel = "720p";
-                            subLabel = "HD";
+                            shortLabel = "HD";
+                            subLabel = "Up to 720p";
                             sortRank = 720;
-                        } else if (shortSide >= 420 || rawNameLow.contains("480")) {
-                            shortLabel = "480p";
-                            subLabel = "Standard";
+                        } else if (longSide >= 780 || shortSide >= 420 || rawNameLow.contains("480")) {
+                            shortLabel = "SD";
+                            subLabel = "Up to 480p";
                             sortRank = 480;
-                        } else if (shortSide >= 300 || rawNameLow.contains("360") || rawNameLow.contains("saver")) {
-                            shortLabel = "360p";
-                            subLabel = "Data Saver";
+                        } else if (longSide >= 580 || shortSide >= 300 || rawNameLow.contains("360") || rawNameLow.contains("saver")) {
+                            shortLabel = "Data Saver";
+                            subLabel = "Up to 360p";
                             sortRank = 360;
                         } else if (longSide > 0) {
-                            shortLabel = "240p";
-                            subLabel = "Data Saver";
+                            shortLabel = "Low";
+                            subLabel = "Up to 240p";
                             sortRank = 240;
                         } else if (!rawName.isEmpty()) {
                             shortLabel = rawName.replace("_", " ");
@@ -529,6 +539,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
                             subLabel = "Stream";
                             sortRank = 100;
                         }
+
+                        if (seenLabels.contains(shortLabel)) continue;
+                        seenLabels.add(shortLabel);
 
                         String resolvedUrl = baseUri.resolve(nextUrl).toString();
                         parsed.add(new QualityOption(shortLabel, subLabel, resolvedUrl, cur, sortRank, false));
@@ -957,7 +970,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         pendingAudioRestore = false;
                     }
                 }
-            } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() == -1 && aTracks != null) {
+            } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() <= 0 && aTracks != null) {
                 MediaPlayer.TrackDescription matched = findMatchingTrack(
                         aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId);
                 if (matched == null) matched = findBestDolbyAudioTrack(aTracks);
@@ -1213,14 +1226,26 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (audioManager != null) {
                     startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
                 }
+                if (mediaPlayer != null) {
+                    swipeSeekStartMs = Math.max(0L, mediaPlayer.getTime());
+                    swipeSeekTotalMs = Math.max(0L, mediaPlayer.getLength());
+                    swipeSeekTargetMs = swipeSeekStartMs;
+                }
             } else if (action == MotionEvent.ACTION_MOVE) {
                 float dx = event.getX() - touchStartX;
                 float dy = touchStartY - event.getY();
-                if (gestureMode == 0 && Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
-                    int w = Math.max(1, root.getWidth());
-                    gestureMode = (touchStartX < w / 2f) ? 1 : 2;
-                }
+                int w = Math.max(1, root.getWidth());
                 int h = Math.max(1, root.getHeight());
+
+                if (gestureMode == 0) {
+                    if (Math.abs(dy) > swipeThreshold && Math.abs(dy) > Math.abs(dx)) {
+                        gestureMode = (touchStartX < w / 2f) ? 1 : 2;
+                    } else if (Math.abs(dx) > swipeThreshold && Math.abs(dx) > Math.abs(dy) && mediaPlayer != null && swipeSeekTotalMs > 0L) {
+                        gestureMode = 3;
+                        isUserSeeking = true;
+                    }
+                }
+
                 if (gestureMode == 1) {
                     float delta = dy / (h * 0.65f);
                     float newB = Math.max(0.02f, Math.min(1.0f, startBrightness + delta));
@@ -1234,8 +1259,25 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0);
                     int pct = Math.round((newVol * 100f) / maxVolume);
                     showGestureHud("🔊 Volume: " + pct + "%");
+                } else if (gestureMode == 3 && mediaPlayer != null && swipeSeekTotalMs > 0L) {
+                    long deltaMs = (long) ((dx / (float) w) * 120000f);
+                    swipeSeekTargetMs = Math.max(0L, Math.min(swipeSeekTotalMs, swipeSeekStartMs + deltaMs));
+                    long actualDelta = swipeSeekTargetMs - swipeSeekStartMs;
+                    String sign = actualDelta >= 0L ? "+" : "-";
+                    showGestureHud(sign + formatTime(Math.abs(actualDelta)) + "  (" + formatTime(swipeSeekTargetMs) + ")");
+                    if (seekBar != null && tvCurrentTime != null) {
+                        seekBar.setProgress((int) swipeSeekTargetMs);
+                        tvCurrentTime.setText(formatTime(swipeSeekTargetMs));
+                    }
                 }
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (gestureMode == 3 && mediaPlayer != null) {
+                    isUserSeeking = false;
+                    if (action == MotionEvent.ACTION_UP && swipeSeekTotalMs > 0L) {
+                        mediaPlayer.setTime(swipeSeekTargetMs, true);
+                        saveWatchPosition(swipeSeekTargetMs, swipeSeekTotalMs);
+                    }
+                }
                 gestureMode = 0;
             }
             return true;
