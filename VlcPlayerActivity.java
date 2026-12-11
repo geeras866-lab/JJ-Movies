@@ -117,6 +117,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean pausedByLifecycle = false;
     private boolean isActivityFinished = false;
     private long lastSavedPositionMs = 0L;
+    private String pendingBufferText = "Buffering...";
 
     // User-locked audio track state
     private boolean userLockedAudio = false;
@@ -180,6 +181,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private final Runnable hideBrandAfterSeekRunnable = () -> {
         if (loadingBrandContainer != null && mediaPlayer != null && mediaPlayer.isPlaying()) {
             loadingBrandContainer.setVisibility(View.GONE);
+        }
+    };
+
+    private final Runnable showBufferingDelayedRunnable = () -> {
+        if (!isActivityFinished && loadingBrandContainer != null) {
+            if (tvLoadingSub != null) tvLoadingSub.setText(pendingBufferText);
+            loadingBrandContainer.setVisibility(View.VISIBLE);
         }
     };
 
@@ -673,13 +681,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (idx == selectedQualityIndex) return;
+                long curPos = (mediaPlayer != null && mediaPlayer.getTime() > 0L)
+                        ? mediaPlayer.getTime()
+                        : getSavedWatchPosition();
                 snapshotCurrentPlaybackState();
                 selectedQualityIndex = idx;
                 activePlayUrl = buildLocalQualityPlaylist(opt);
                 if (btnQuality != null) btnQuality.setText("⚙ " + opt.shortLabel);
-                long pos = mediaPlayer != null ? mediaPlayer.getTime() : getSavedWatchPosition();
                 showGestureHud("🎬 Quality: " + opt.shortLabel);
-                playMediaFast(pos, lastAudioTrackId, lastSpuTrackId, false);
+                playMediaFast(curPos, lastAudioTrackId, lastSpuTrackId, false);
             });
 
             list.addView(row);
@@ -743,14 +753,17 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void showBrandOverlay(String subText, boolean autoHide) {
+        handler.removeCallbacks(showBufferingDelayedRunnable);
         if (loadingBrandContainer == null) return;
         if (tvLoadingSub != null && subText != null) tvLoadingSub.setText(subText);
         loadingBrandContainer.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideBrandAfterSeekRunnable);
-        if (autoHide) handler.postDelayed(hideBrandAfterSeekRunnable, 1200);
+        if (autoHide) handler.postDelayed(hideBrandAfterSeekRunnable, 1000);
     }
 
     private void hideBrandOverlay() {
+        handler.removeCallbacks(showBufferingDelayedRunnable);
+        handler.removeCallbacks(hideBrandAfterSeekRunnable);
         if (loadingBrandContainer != null) loadingBrandContainer.setVisibility(View.GONE);
     }
 
@@ -822,9 +835,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             showGestureHud("Orientation Locked");
         } else {
             isOrientationLocked = false;
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             if (btnRotate != null) btnRotate.setImageResource(R.drawable.ic_vlc_rotate);
-            showGestureHud("Auto-Rotate");
+            showGestureHud("Landscape Auto-Rotate");
         }
         scheduleHideControls();
     }
@@ -1021,23 +1034,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         ArrayList<String> options = new ArrayList<>();
         options.add("--aout=audiotrack");
-        options.add("--audio-resampler=soxr");
         options.add("--avcodec-hw=any");
-        options.add("--spdif");
         options.add("--audio-time-stretch");
-        options.add("--network-caching=800");
-        options.add("--file-caching=500");
-        options.add("--live-caching=800");
-        options.add("--clock-jitter=0");
-        options.add("--clock-synchro=0");
-        options.add("--adaptive-logic=nearoptimal");
+        options.add("--network-caching=1500");
+        options.add("--file-caching=800");
         options.add("--http-reconnect");
         options.add("--freetype-rel-fontsize=" + currentSubFontSize);
         options.add("--sub-margin=45");
 
         libVLC = new LibVLC(this, options);
         mediaPlayer = new MediaPlayer(libVLC);
-        mediaPlayer.setAudioDigitalOutputEnabled(true);
         mediaPlayer.attachViews(videoLayout, null, false, false);
         mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
 
@@ -1052,15 +1058,19 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
                 if (pendingResumeCheck) {
                     pendingResumeCheck = false;
-                    if (pendingResumeMs > 3000L && Math.abs(mediaPlayer.getTime() - pendingResumeMs) > 6000L) {
-                        mediaPlayer.setTime(pendingResumeMs, true);
+                    if (pendingResumeMs > 2000L && mediaPlayer.getTime() < 2000L) {
+                        mediaPlayer.setTime(pendingResumeMs, false);
                     }
                 }
                 tryRestoreAudioAndSubTracks();
-                handler.postDelayed(this::tryRestoreAudioAndSubTracks, 300);
+                handler.postDelayed(this::tryRestoreAudioAndSubTracks, 250);
                 handler.removeCallbacks(clearPendingTrackRestoreRunnable);
-                handler.postDelayed(clearPendingTrackRestoreRunnable, 3000);
+                handler.postDelayed(clearPendingTrackRestoreRunnable, 2500);
                 scheduleHideControls();
+            } else if (event.type == MediaPlayer.Event.TimeChanged) {
+                if (loadingBrandContainer != null && loadingBrandContainer.getVisibility() == View.VISIBLE && mediaPlayer.isPlaying()) {
+                    hideBrandOverlay();
+                }
             } else if (event.type == MediaPlayer.Event.ESAdded) {
                 tryRestoreAudioAndSubTracks();
             } else if (event.type == MediaPlayer.Event.Paused) {
@@ -1074,9 +1084,17 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     ensureMusicAudioHealthy();
                     tryRestoreAudioAndSubTracks();
                 } else {
-                    showBrandOverlay("Buffering " + Math.round(pct) + "%", false);
+                    int rounded = Math.round(pct);
+                    pendingBufferText = rounded >= 5 ? ("Buffering " + rounded + "%") : "Buffering...";
+                    if (loadingBrandContainer != null && loadingBrandContainer.getVisibility() == View.VISIBLE) {
+                        if (tvLoadingSub != null) tvLoadingSub.setText(pendingBufferText);
+                    } else {
+                        handler.removeCallbacks(showBufferingDelayedRunnable);
+                        handler.postDelayed(showBufferingDelayedRunnable, 450);
+                    }
                 }
             } else if (event.type == MediaPlayer.Event.EndReached) {
+                hideBrandOverlay();
                 clearWatchPosition();
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
                 showControls();
@@ -1103,17 +1121,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
         String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
         Media media = new Media(libVLC, Uri.parse(targetUrl));
         media.setHWDecoderEnabled(true, true);
-        media.addOption(":network-caching=800");
-        media.addOption(":file-caching=500");
-        media.addOption(":clock-jitter=0");
-        media.addOption(":clock-synchro=0");
-        media.addOption(":adaptive-logic=nearoptimal");
+        media.addOption(":network-caching=1500");
+        media.addOption(":file-caching=800");
         media.addOption(":http-reconnect");
         media.addOption(":http-referrer=https://jj-movies.pages.dev/");
         media.addOption(":freetype-rel-fontsize=" + currentSubFontSize);
         media.addOption(":http-user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
 
-        if (resumePositionMs > 3000L) {
+        if (resumePositionMs > 2000L) {
             float startSec = resumePositionMs / 1000.0f;
             media.addOption(String.format(Locale.US, ":start-time=%.2f", startSec));
         }
@@ -1121,7 +1136,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         mediaPlayer.setMedia(media);
         media.release();
 
-        showBrandOverlay(resumePositionMs > 3000L ? ("Resuming " + formatTime(resumePositionMs) + "...") : "Loading...", false);
+        showBrandOverlay(resumePositionMs > 2000L ? ("Resuming " + formatTime(resumePositionMs) + "...") : "Loading...", false);
         mediaPlayer.play();
     }
 
@@ -1129,7 +1144,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         hideSystemUi();
         setContentView(R.layout.activity_vlc_player);
 
@@ -1202,10 +1217,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 int width = root.getWidth();
                 if (e.getX() < width / 2f) {
                     seekBy(-10000L);
-                    showBrandOverlay("⏪ -10s", true);
+                    showGestureHud("⏪ -10s");
                 } else {
                     seekBy(10000L);
-                    showBrandOverlay("⏩ +10s", true);
+                    showGestureHud("⏩ +10s");
                 }
                 return true;
             }
@@ -1274,7 +1289,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (gestureMode == 3 && mediaPlayer != null) {
                     isUserSeeking = false;
                     if (action == MotionEvent.ACTION_UP && swipeSeekTotalMs > 0L) {
-                        mediaPlayer.setTime(swipeSeekTargetMs, true);
+                        mediaPlayer.setTime(swipeSeekTargetMs, false);
                         saveWatchPosition(swipeSeekTargetMs, swipeSeekTotalMs);
                     }
                 }
@@ -1318,7 +1333,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (fromUser) {
                     String t = formatTime(progress);
                     tvCurrentTime.setText(t);
-                    showBrandOverlay("Seeking " + t, false);
+                    showGestureHud("⏩ " + t);
                 }
             }
             @Override
@@ -1330,10 +1345,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar sb) {
                 isUserSeeking = false;
                 if (mediaPlayer != null) {
-                    mediaPlayer.setTime(sb.getProgress(), true);
+                    mediaPlayer.setTime(sb.getProgress(), false);
                     saveWatchPosition(sb.getProgress(), mediaPlayer.getLength());
                 }
-                showBrandOverlay("Seeking " + formatTime(sb.getProgress()), true);
                 scheduleHideControls();
             }
         });
@@ -1355,7 +1369,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private void seekBy(long deltaMs) {
         if (mediaPlayer == null) return;
         long target = Math.max(0L, mediaPlayer.getTime() + deltaMs);
-        mediaPlayer.setTime(target, true);
+        mediaPlayer.setTime(target, false);
         saveWatchPosition(target, mediaPlayer.getLength());
     }
 
@@ -1520,7 +1534,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     snapshotCurrentPlaybackState();
                     currentSubFontSize = newSize;
                     getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(KEY_SUB_SIZE, newSize).apply();
-                    long pos = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
+                    long pos = (mediaPlayer != null && mediaPlayer.getTime() > 0L) ? mediaPlayer.getTime() : getSavedWatchPosition();
                     if (!qualityOptions.isEmpty() && selectedQualityIndex >= 0 && selectedQualityIndex < qualityOptions.size()) {
                         activePlayUrl = buildLocalQualityPlaylist(qualityOptions.get(selectedQualityIndex));
                     }
@@ -1605,13 +1619,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
                 seekBy(10000L);
-                showBrandOverlay("⏩ +10s", true);
+                showGestureHud("⏩ +10s");
                 showControls();
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
                 seekBy(-10000L);
-                showBrandOverlay("⏪ -10s", true);
+                showGestureHud("⏪ -10s");
                 showControls();
                 return true;
             }
@@ -1654,7 +1668,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 mediaPlayer.setRate(SPEED_VALUES[speedIndex]);
             }
             if (resumePos > 3000L && Math.abs(mediaPlayer.getTime() - resumePos) > 4000L) {
-                mediaPlayer.setTime(resumePos, true);
+                mediaPlayer.setTime(resumePos, false);
             }
             pendingAudioRestore = true;
             pendingSpuRestore = true;
