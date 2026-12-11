@@ -35,6 +35,9 @@ jobs:
         with:
           node-version: '20'
 
+      - name: ⚡ Enable Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: 📦 Prepare Web Assets & Inject APK Version
         env:
           APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
@@ -289,8 +292,19 @@ jobs:
       - name: 🔄 Sync Web Code to Android
         run: npx cap sync android
 
-      - name: 🩹 Remove old Kotlin jdk7/jdk8 duplicate
+      - name: 🩹 Fix Maven Central Mirror & Remove Kotlin Duplicates
         run: |
+          python3 - << 'PYEOF'
+          import os
+          mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        mavenCentral()'
+          for p in ["android/build.gradle", "android/settings.gradle"]:
+              if os.path.exists(p):
+                  s = open(p, encoding="utf-8").read()
+                  if "maven-central.storage-download.googleapis.com" not in s:
+                      s = s.replace("mavenCentral()", mirror)
+                      open(p, "w", encoding="utf-8").write(s)
+          PYEOF
+
           cat >> android/build.gradle << 'EOF'
 
           allprojects {
