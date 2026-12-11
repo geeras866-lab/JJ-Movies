@@ -335,6 +335,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private List<String> buildAudioMediaLinesWithDefault() {
         if (resolvedAudioMediaLines.isEmpty()) return resolvedAudioMediaLines;
+        if (lastAudioDisabled || !userLockedAudio) {
+            return resolvedAudioMediaLines;
+        }
 
         int preferredIdx = -1;
         Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
@@ -393,7 +396,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         if (opt == null) return masterVideoUrl;
         if (resolvedAudioMediaLines.isEmpty()) return opt.url;
 
-        boolean hasCustomAudio = (!lastAudioDisabled) && (userLockedAudio || lastAudioTrackIndex >= 0 || !lastAudioTrackName.isEmpty());
+        boolean hasCustomAudio = (!lastAudioDisabled) && userLockedAudio;
         if (opt.isAuto && !hasCustomAudio) {
             return opt.url;
         }
@@ -689,7 +692,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 activePlayUrl = buildLocalQualityPlaylist(opt);
                 if (btnQuality != null) btnQuality.setText("⚙ " + opt.shortLabel);
                 showGestureHud("🎬 Quality: " + opt.shortLabel);
-                playMediaFast(curPos, lastAudioTrackId, lastSpuTrackId, false);
+                playMediaFast(curPos, lastAudioTrackId, lastSpuTrackId, true);
             });
 
             list.addView(row);
@@ -960,32 +963,31 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (lastAudioDisabled) {
                     mediaPlayer.setAudioTrack(-1);
                     pendingAudioRestore = false;
-                } else {
-                    boolean hasUserPref = userLockedAudio || lastAudioTrackIndex >= 0 || !lastAudioTrackName.isEmpty()
-                            || (pendingAudioId != Integer.MIN_VALUE && pendingAudioId != -1);
-                    if (hasUserPref) {
-                        MediaPlayer.TrackDescription matched = findMatchingTrack(
-                                aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
-                        if (matched != null) {
-                            if (mediaPlayer.getAudioTrack() != matched.id) {
-                                mediaPlayer.setAudioTrack(matched.id);
-                            }
-                            mediaPlayer.setAudioDelay(0L);
-                            lastAudioTrackId = matched.id;
-                            pendingAudioRestore = false;
-                        }
-                    } else if (aTracks != null && aTracks.length > 0) {
-                        MediaPlayer.TrackDescription bestDolby = findBestDolbyAudioTrack(aTracks);
-                        if (bestDolby != null && mediaPlayer.getAudioTrack() != bestDolby.id) {
-                            mediaPlayer.setAudioTrack(bestDolby.id);
+                } else if (userLockedAudio) {
+                    MediaPlayer.TrackDescription matched = findMatchingTrack(
+                            aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
+                    if (matched != null) {
+                        if (mediaPlayer.getAudioTrack() != matched.id) {
+                            mediaPlayer.setAudioTrack(matched.id);
                         }
                         mediaPlayer.setAudioDelay(0L);
+                        lastAudioTrackId = matched.id;
                         pendingAudioRestore = false;
                     }
+                } else if (aTracks != null && aTracks.length > 0) {
+                    if (mediaPlayer.getAudioTrack() <= 0) {
+                        MediaPlayer.TrackDescription bestDolby = findBestDolbyAudioTrack(aTracks);
+                        if (bestDolby != null) {
+                            mediaPlayer.setAudioTrack(bestDolby.id);
+                        }
+                    }
+                    mediaPlayer.setAudioDelay(0L);
+                    pendingAudioRestore = false;
                 }
             } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() <= 0 && aTracks != null) {
-                MediaPlayer.TrackDescription matched = findMatchingTrack(
-                        aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId);
+                MediaPlayer.TrackDescription matched = userLockedAudio
+                        ? findMatchingTrack(aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId)
+                        : null;
                 if (matched == null) matched = findBestDolbyAudioTrack(aTracks);
                 if (matched != null) {
                     mediaPlayer.setAudioTrack(matched.id);
@@ -1036,6 +1038,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
         options.add("--aout=audiotrack");
         options.add("--avcodec-hw=any");
         options.add("--audio-time-stretch");
+        options.add("--drop-late-frames");
+        options.add("--skip-frames");
         options.add("--network-caching=1500");
         options.add("--file-caching=800");
         options.add("--http-reconnect");
@@ -1120,7 +1124,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
         Media media = new Media(libVLC, Uri.parse(targetUrl));
-        media.setHWDecoderEnabled(true, true);
+        media.setHWDecoderEnabled(true, false);
         media.addOption(":network-caching=1500");
         media.addOption(":file-caching=800");
         media.addOption(":http-reconnect");
