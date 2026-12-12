@@ -7,11 +7,42 @@ function isPrivateStreamRef(rawUrl) {
   return false;
 }
 
+function detectPrintQualityFromRow(row) {
+  const text = [
+    row.audio_badge,
+    row.pin_label,
+    row.stream_url_1,
+    row.stream_url_2,
+    row.title,
+    row.description
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  if (/\b(hd[\s._-]*cam|cam[\s._-]*rip|cam)\b/i.test(text)) {
+    return "CAM";
+  }
+  if (/\b(hdtc|hdts|v2[\s._-]*hdtc|telesync|telecine|ts[\s._-]*rip)\b/i.test(text)) {
+    return "HDTC";
+  }
+  if (/\b(pre[\s._-]*dvd|predvd|dvd[\s._-]*scr|dvd[\s._-]*rip|theater[\s._-]*print|theatre[\s._-]*print|hq[\s._-]*s[\s._-]*print|s[\s._-]*print)\b/i.test(text)) {
+    return "PRE-DVD";
+  }
+  return "";
+}
+
 function sanitizeStreamList(rows) {
   if (!Array.isArray(rows)) return rows;
   return rows.map((row) => {
     if (!row || typeof row !== "object") return row;
     const copy = { ...row };
+
+    // Detect Pre-DVD / HDTC / CAM on server BEFORE hiding real B2 filename
+    const detectedPrint = detectPrintQualityFromRow(copy);
+    if (detectedPrint) {
+      copy.print_quality = detectedPrint;
+    }
+
     if (copy.stream_url_1 && isPrivateStreamRef(copy.stream_url_1)) {
       copy.stream_url_1 = "stream/hd";
     }
@@ -63,7 +94,6 @@ export async function onRequestGet(context) {
       "Content-Type": "application/json"
     };
 
-    // Only send Bearer token for legacy JWT keys (not sb_publishable_ keys)
     if (supabaseKey.startsWith("eyJ")) {
       headers.Authorization = `Bearer ${supabaseKey}`;
     }
