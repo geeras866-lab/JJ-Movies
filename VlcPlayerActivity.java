@@ -299,8 +299,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
         options.add("--audio-time-stretch");
         options.add("--drop-late-frames");
         options.add("--skip-frames");
-        options.add("--network-caching=1200");
-        options.add("--file-caching=500");
+        options.add("--network-caching=500");
+        options.add("--file-caching=300");
         options.add("--http-reconnect");
         options.add("--http-user-agent=" + MOBILE_UA);
         options.add("--http-referrer=" + SITE_REFERRER);
@@ -372,8 +372,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         Media media = new Media(libVLC, Uri.parse(videoUrl));
         media.setHWDecoderEnabled(true, false);
-        media.addOption(":network-caching=1200");
-        media.addOption(":file-caching=500");
+        media.addOption(":network-caching=500");
+        media.addOption(":file-caching=300");
         media.addOption(":http-reconnect");
         media.addOption(":http-referrer=" + SITE_REFERRER);
         media.addOption(":http-user-agent=" + MOBILE_UA);
