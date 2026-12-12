@@ -38,13 +38,12 @@ jobs:
       - name: ⚡ Enable Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 📦 Prepare Web Assets & Inject APK Version
+      - name: 📦 Prepare Web Assets (Admin Excluded for Security)
         env:
           APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
         run: |
           mkdir -p www
           cp index.html app.js style.css www/
-          if [ -f admin.html ]; then cp admin.html www/; fi
           if [ -f offline.html ]; then cp offline.html www/; fi
           if [ -f sw.js ]; then cp sw.js www/; fi
           if [ -f tv.js ]; then cp tv.js www/; fi
@@ -58,7 +57,7 @@ jobs:
           npx cap init "JJ Movies" "com.jjmovies.app" --web-dir www
           npx cap add android
 
-      - name: 🔧 Configure Native Fullscreen Video & AndroidVlc Bridge
+      - name: 🔧 Configure Native Hybrid Bridge & Anti-Inspect Security
         env:
           VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
           VER_CODE: ${{ github.event.inputs.version_code || '2' }}
@@ -73,7 +72,7 @@ jobs:
           PYEOF
 
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<application/<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true"/g' "$MANIFEST"
+          sed -i 's/<application/<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true" android:allowBackup="false"/g' "$MANIFEST"
           sed -i 's/android:configChanges="[^"]*"/android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"/g' "$MANIFEST"
 
           cat << 'EOF' > android/app/src/main/java/com/jjmovies/app/MainActivity.java
@@ -96,6 +95,7 @@ jobs:
           import android.widget.FrameLayout;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
 
@@ -133,12 +133,14 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  // Permanently disable chrome://inspect WebView debugging
+                  WebView.setWebContentsDebuggingEnabled(false);
 
-                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
-                  getWindow().setStatusBarColor(Color.BLACK);
-                  getWindow().setNavigationBarColor(Color.BLACK);
-                  getWindow().getDecorView().setBackgroundColor(Color.BLACK);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0B0D14")));
+                  getWindow().setStatusBarColor(Color.parseColor("#0B0D14"));
+                  getWindow().setNavigationBarColor(Color.parseColor("#0B0D14"));
+                  getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0B0D14"));
 
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                       WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -163,9 +165,12 @@ jobs:
                       @JavascriptInterface
                       public void playVideo(String url, String title) {
                           runOnUiThread(() -> {
-                              Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, url);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
+                              String safeUrl = url != null ? url.trim() : "";
+                              boolean isHls = safeUrl.toLowerCase(Locale.US).contains(".m3u8");
+                              Class<?> targetPlayer = isHls ? ExoPlayerActivity.class : VlcPlayerActivity.class;
+                              Intent intent = new Intent(MainActivity.this, targetPlayer);
+                              intent.putExtra(ExoPlayerActivity.EXTRA_VIDEO_URL, safeUrl);
+                              intent.putExtra(ExoPlayerActivity.EXTRA_VIDEO_TITLE, title);
                               startActivity(intent);
                           });
                       }
@@ -268,8 +273,8 @@ jobs:
           const f="capacitor.config.json";
           if(fs.existsSync(f)){
             const c=JSON.parse(fs.readFileSync(f,"utf8"));
-            c.backgroundColor="#000000";
-            c.android=Object.assign({},c.android,{backgroundColor:"#000000"});
+            c.backgroundColor="#0b0d14";
+            c.android=Object.assign({},c.android,{backgroundColor:"#0b0d14",webContentsDebuggingEnabled:false});
             c.server=Object.assign({},c.server,{url:process.env.SITE_URL,cleartext:false,errorPath:"offline.html"});
             fs.writeFileSync(f,JSON.stringify(c,null,2));
           }'
@@ -277,11 +282,11 @@ jobs:
       - name: 🎨 Generate Custom App Icon
         run: |
           npm install @capacitor/assets --save-dev
-          npx capacitor-assets generate --android --iconBackgroundColor '#090d18' --iconBackgroundColorDark '#090d18'
+          npx capacitor-assets generate --android --iconBackgroundColor '#0b0d14' --iconBackgroundColorDark '#0b0d14'
 
           RES=android/app/src/main/res
           mkdir -p $RES/values
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#090D18</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0D14</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
 
           for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
             if [ -f "$f" ]; then
@@ -315,7 +320,7 @@ jobs:
           }
           EOF
 
-      - name: 🎬 Inject Native LibVLC Player & Controls
+      - name: 🎬 Inject Media3 ExoPlayer (FFmpeg Dolby) + LibVLC + R8 Obfuscation
         run: |
           python3 - << 'PYEOF'
           import re
@@ -328,8 +333,20 @@ jobs:
                   s,
                   count=1
               )
-          if "libvlc-all" not in s:
-              deps_add = '    implementation "org.videolan.android:libvlc-all:3.6.3"\n    implementation "androidx.appcompat:appcompat:1.6.1"\n'
+          s = re.sub(
+              r'minifyEnabled\s+false',
+              'minifyEnabled true\n            signingConfig signingConfigs.debug',
+              s
+          )
+          deps_add = (
+              '    implementation "org.videolan.android:libvlc-all:3.6.3"\n'
+              '    implementation "androidx.media3:media3-exoplayer:1.5.0"\n'
+              '    implementation "androidx.media3:media3-exoplayer-hls:1.5.0"\n'
+              '    implementation "androidx.media3:media3-ui:1.5.0"\n'
+              '    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1"\n'
+              '    implementation "androidx.appcompat:appcompat:1.6.1"\n'
+          )
+          if "media3-exoplayer" not in s:
               if re.search(r'dependencies\s*\{', s):
                   s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps_add, s, count=1)
               else:
@@ -337,18 +354,43 @@ jobs:
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
+          cat << 'EOF' >> android/app/proguard-rules.pro
+
+          # Keep Capacitor, JavascriptInterface, LibVLC & Media3 FFmpeg Dolby Decoder
+          -keep class com.getcapacitor.** { *; }
+          -keep class org.videolan.libvlc.** { *; }
+          -keep class androidx.media3.** { *; }
+          -keep class org.jellyfin.** { *; }
+          -keepclassmembers class * {
+              @android.webkit.JavascriptInterface <methods>;
+          }
+          -keep class com.jjmovies.app.MainActivity$* { *; }
+          -dontwarn org.videolan.**
+          -dontwarn androidx.media3.**
+          EOF
+
           python3 - << 'PYEOF'
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p, encoding="utf-8").read()
+          acts = ""
           if "VlcPlayerActivity" not in s:
-              act = """        <activity
+              acts += """        <activity
                       android:name=".VlcPlayerActivity"
                       android:exported="false"
-                      android:screenOrientation="sensor"
+                      android:screenOrientation="sensorLandscape"
                       android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
                       android:theme="@style/AppTheme.NoActionBar" />
           """
-              s = s.replace("</application>", act + "</application>", 1)
+          if "ExoPlayerActivity" not in s:
+              acts += """        <activity
+                      android:name=".ExoPlayerActivity"
+                      android:exported="false"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+                      android:theme="@style/AppTheme.NoActionBar" />
+          """
+          if acts:
+              s = s.replace("</application>", acts + "</application>", 1)
               open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
@@ -455,6 +497,252 @@ jobs:
                   android:id="@+id/vlc_video_layout"
                   android:layout_width="match_parent"
                   android:layout_height="match_parent" />
+
+              <LinearLayout
+                  android:id="@+id/loading_brand_container"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_centerInParent="true"
+                  android:background="@drawable/bg_jj_hud_pill"
+                  android:gravity="center"
+                  android:orientation="vertical"
+                  android:paddingStart="22dp"
+                  android:paddingTop="14dp"
+                  android:paddingEnd="22dp"
+                  android:paddingBottom="14dp"
+                  android:visibility="visible">
+
+                  <ProgressBar
+                      android:id="@+id/vlc_loading"
+                      android:layout_width="38dp"
+                      android:layout_height="38dp"
+                      android:indeterminateTint="#FF2450" />
+
+                  <TextView
+                      android:id="@+id/tv_loading_brand"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:letterSpacing="0.14"
+                      android:text="JJ MOVIES"
+                      android:textColor="#FFFFFF"
+                      android:textSize="14sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/tv_loading_sub"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="2dp"
+                      android:text="Loading..."
+                      android:textColor="#FF6B00"
+                      android:textSize="11sp" />
+              </LinearLayout>
+
+              <TextView
+                  android:id="@+id/tv_gesture_hud"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_centerInParent="true"
+                  android:background="@drawable/bg_jj_hud_pill"
+                  android:paddingStart="20dp"
+                  android:paddingTop="10dp"
+                  android:paddingEnd="20dp"
+                  android:paddingBottom="10dp"
+                  android:textColor="#FFFFFF"
+                  android:textSize="15sp"
+                  android:textStyle="bold"
+                  android:visibility="gone" />
+
+              <ImageButton
+                  android:id="@+id/btn_unlock"
+                  android:layout_width="48dp"
+                  android:layout_height="48dp"
+                  android:layout_alignParentStart="true"
+                  android:layout_centerVertical="true"
+                  android:layout_marginStart="24dp"
+                  android:background="@drawable/bg_vlc_circle"
+                  android:padding="12dp"
+                  android:scaleType="fitCenter"
+                  android:src="@drawable/ic_vlc_lock"
+                  android:visibility="gone" />
+
+              <RelativeLayout
+                  android:id="@+id/controls_overlay"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent">
+
+                  <RelativeLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="68dp"
+                      android:layout_alignParentTop="true"
+                      android:background="@drawable/bg_vlc_top_grad"
+                      android:paddingStart="16dp"
+                      android:paddingEnd="16dp">
+
+                      <ImageButton
+                          android:id="@+id/btn_back"
+                          android:layout_width="40dp"
+                          android:layout_height="40dp"
+                          android:layout_alignParentStart="true"
+                          android:layout_centerVertical="true"
+                          android:background="?attr/selectableItemBackgroundBorderless"
+                          android:padding="8dp"
+                          android:src="@drawable/ic_vlc_back" />
+
+                      <TextView
+                          android:id="@+id/tv_video_title"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_centerInParent="true"
+                          android:layout_marginStart="56dp"
+                          android:layout_marginEnd="96dp"
+                          android:ellipsize="end"
+                          android:gravity="center"
+                          android:maxLines="1"
+                          android:text="JJ Movies"
+                          android:textColor="#FFFFFF"
+                          android:textSize="16sp" />
+                  </RelativeLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_alignParentBottom="true"
+                      android:background="@drawable/bg_vlc_bottom_grad"
+                      android:orientation="vertical"
+                      android:paddingStart="24dp"
+                      android:paddingTop="24dp"
+                      android:paddingEnd="24dp"
+                      android:paddingBottom="14dp">
+
+                      <RelativeLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:paddingStart="4dp"
+                          android:paddingEnd="4dp">
+
+                          <TextView
+                              android:id="@+id/tv_current_time"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_alignParentStart="true"
+                              android:text="0:00"
+                              android:textColor="#FFFFFF"
+                              android:textSize="12sp" />
+
+                          <TextView
+                              android:id="@+id/tv_total_time"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_alignParentEnd="true"
+                              android:text="0:00"
+                              android:textColor="#E2E8F0"
+                              android:textSize="12sp" />
+                      </RelativeLayout>
+
+                      <SeekBar
+                          android:id="@+id/vlc_seekbar"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="2dp"
+                          android:layout_marginBottom="8dp"
+                          android:paddingStart="6dp"
+                          android:paddingEnd="6dp"
+                          android:progressBackgroundTint="#55FFFFFF"
+                          android:progressTint="#FF6B00"
+                          android:thumbTint="#FF6B00" />
+
+                      <RelativeLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="52dp">
+
+                          <LinearLayout
+                              android:layout_width="wrap_content"
+                              android:layout_height="match_parent"
+                              android:layout_alignParentStart="true"
+                              android:gravity="center_vertical"
+                              android:orientation="horizontal">
+
+                              <ImageButton
+                                  android:id="@+id/btn_tracks"
+                                  android:layout_width="42dp"
+                                  android:layout_height="42dp"
+                                  android:background="?attr/selectableItemBackgroundBorderless"
+                                  android:padding="9dp"
+                                  android:scaleType="fitCenter"
+                                  android:src="@drawable/ic_vlc_tracks" />
+
+                              <ImageButton
+                                  android:id="@+id/btn_rotate"
+                                  android:layout_width="42dp"
+                                  android:layout_height="42dp"
+                                  android:layout_marginStart="14dp"
+                                  android:background="?attr/selectableItemBackgroundBorderless"
+                                  android:padding="9dp"
+                                  android:scaleType="fitCenter"
+                                  android:src="@drawable/ic_vlc_rotate" />
+                          </LinearLayout>
+
+                          <ImageButton
+                              android:id="@+id/btn_play_pause"
+                              android:layout_width="48dp"
+                              android:layout_height="48dp"
+                              android:layout_centerInParent="true"
+                              android:background="@drawable/bg_vlc_circle"
+                              android:padding="11dp"
+                              android:scaleType="fitCenter"
+                              android:src="@drawable/ic_vlc_pause" />
+
+                          <LinearLayout
+                              android:layout_width="wrap_content"
+                              android:layout_height="match_parent"
+                              android:layout_alignParentEnd="true"
+                              android:gravity="center_vertical"
+                              android:orientation="horizontal">
+
+                              <ImageButton
+                                  android:id="@+id/btn_aspect"
+                                  android:layout_width="42dp"
+                                  android:layout_height="42dp"
+                                  android:background="?attr/selectableItemBackgroundBorderless"
+                                  android:padding="9dp"
+                                  android:scaleType="fitCenter"
+                                  android:src="@drawable/ic_vlc_aspect" />
+
+                              <ImageButton
+                                  android:id="@+id/btn_lock"
+                                  android:layout_width="42dp"
+                                  android:layout_height="42dp"
+                                  android:layout_marginStart="14dp"
+                                  android:background="?attr/selectableItemBackgroundBorderless"
+                                  android:padding="9dp"
+                                  android:scaleType="fitCenter"
+                                  android:src="@drawable/ic_vlc_lock" />
+                          </LinearLayout>
+                      </RelativeLayout>
+                  </LinearLayout>
+
+              </RelativeLayout>
+
+          </RelativeLayout>
+          EOF
+
+          cat << 'EOF' > android/app/src/main/res/layout/activity_exo_player.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:id="@+id/vlc_root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#000000">
+
+              <androidx.media3.ui.PlayerView
+                  android:id="@+id/exo_player_view"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  app:surface_type="surface_view"
+                  app:use_controller="false" />
 
               <LinearLayout
                   android:id="@+id/loading_brand_container"
@@ -704,16 +992,17 @@ jobs:
           EOF
 
           cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/app/VlcPlayerActivity.java
+          cp ExoPlayerActivity.java android/app/src/main/java/com/jjmovies/app/ExoPlayerActivity.java
 
-      - name: 🔨 Build APK with Gradle
+      - name: 🔨 Build Obfuscated Release APK (R8)
         working-directory: ./android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
       - name: 🚀 Copy Output APK
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk ./jj-movies.apk
+          cp android/app/build/outputs/apk/release/app-release.apk ./jj-movies.apk
 
       - name: 📤 Upload APK Artifact
         uses: actions/upload-artifact@v4
