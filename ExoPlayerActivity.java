@@ -53,6 +53,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
@@ -479,13 +480,19 @@ public class ExoPlayerActivity extends AppCompatActivity {
                         .build()
         );
 
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 45000, 1200, 2500)
+        DefaultLoadControl fastLoadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10000, 30000, 500, 1200)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+
+        DefaultBandwidthMeter fastBandwidth = new DefaultBandwidthMeter.Builder(this)
+                .setInitialBitrateEstimate(1_500_000L)
                 .build();
 
         player = new ExoPlayer.Builder(this, renderersFactory)
                 .setTrackSelector(trackSelector)
-                .setLoadControl(loadControl)
+                .setLoadControl(fastLoadControl)
+                .setBandwidthMeter(fastBandwidth)
                 .build();
 
         playerView.setPlayer(player);
