@@ -5,58 +5,63 @@
 
 html {
   scroll-behavior: smooth;
+  background: #0b0d14;
 }
 
 body {
   margin: 0;
-  padding-bottom: 72px;
-  background: #0f1014;
-  color: #f4f5f7;
+  padding-bottom: 74px;
+  background: #0b0d14;
+  color: #f5f7fb;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Arial, sans-serif;
   overflow-x: hidden;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-[hidden] {
-  display: none !important;
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* ========================================================
-   JJ MOVIES BRAND INTRO SPLASH
+   JJ MOVIES BRAND SPLASH SCREEN
    ======================================================== */
-.jj-splash-overlay {
+.jj-splash-screen {
   position: fixed;
   inset: 0;
   z-index: 200000;
-  background: radial-gradient(circle at 50% 42%, #191d2b 0%, #0f1014 68%, #07080b 100%);
+  background: radial-gradient(circle at 50% 42%, #1a1126 0%, #0b0d14 68%);
   display: flex;
   align-items: center;
   justify-content: center;
   transition: opacity 0.45s ease, visibility 0.45s ease;
 }
 
-.jj-splash-overlay.fade-out {
+.jj-splash-screen.fade-out {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
 
+.jj-splash-glow {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 36, 80, 0.34) 0%, rgba(255, 107, 0, 0.14) 45%, transparent 72%);
+  filter: blur(22px);
+  animation: jjPulseGlow 1.5s ease-in-out infinite alternate;
+}
+
 .jj-splash-inner {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: jjSplashReveal 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.jj-splash-glow {
-  position: absolute;
-  width: 200px;
-  height: 200px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 36, 80, 0.32) 0%, rgba(255, 107, 0, 0.14) 45%, transparent 72%);
-  filter: blur(18px);
-  z-index: -1;
+  animation: jjSplashReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .jj-splash-badge {
@@ -65,62 +70,68 @@ body {
   border-radius: 18px;
   background: linear-gradient(135deg, #ff2450 0%, #ff6b00 100%);
   color: #ffffff;
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 900;
+  letter-spacing: -1px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 12px 36px rgba(255, 36, 80, 0.55);
-  margin-bottom: 16px;
+  box-shadow: 0 14px 40px rgba(255, 36, 80, 0.55);
+  margin-bottom: 14px;
 }
 
-.jj-splash-wordmark {
-  font-size: 30px;
+.jj-splash-title {
+  font-size: 28px;
   font-weight: 900;
   letter-spacing: 3px;
   color: #ffffff;
 }
 
-.jj-splash-wordmark span {
+.jj-splash-title span {
   background: linear-gradient(90deg, #ff2450, #ff6b00);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
-.jj-splash-tagline {
+.jj-splash-tag {
+  margin-top: 6px;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 3.2px;
-  color: #8f98b2;
-  margin-top: 6px;
+  letter-spacing: 2.2px;
+  color: #94a3b8;
 }
 
 .jj-splash-loader {
-  width: 110px;
+  margin-top: 22px;
+  width: 120px;
   height: 3px;
   background: rgba(255, 255, 255, 0.12);
-  border-radius: 99px;
+  border-radius: 999px;
   overflow: hidden;
-  margin-top: 22px;
 }
 
-.jj-splash-loader span {
+.jj-splash-bar {
   display: block;
-  width: 48%;
+  width: 50%;
   height: 100%;
-  border-radius: 99px;
   background: linear-gradient(90deg, #ff2450, #ff6b00);
-  animation: jjSplashBar 1.1s ease-in-out infinite;
+  border-radius: 999px;
+  animation: jjSplashLoad 1s ease-in-out infinite;
 }
 
 @keyframes jjSplashReveal {
-  0% { opacity: 0; transform: scale(0.88) translateY(10px); }
+  0% { opacity: 0; transform: scale(0.88) translateY(8px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-@keyframes jjSplashBar {
+@keyframes jjPulseGlow {
+  0% { transform: scale(0.92); opacity: 0.7; }
+  100% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes jjSplashLoad {
   0% { transform: translateX(-100%); }
-  100% { transform: translateX(240%); }
+  100% { transform: translateX(220%); }
 }
 
 /* ========================================================
@@ -128,17 +139,18 @@ body {
    ======================================================== */
 .topbar {
   min-height: 56px;
-  padding: 10px 4%;
+  padding: 8px 4%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: linear-gradient(180deg, rgba(15, 16, 20, 0.96) 0%, rgba(15, 16, 20, 0.85) 100%);
+  gap: 12px;
+  background: linear-gradient(180deg, rgba(11, 13, 20, 0.96) 0%, rgba(11, 13, 20, 0.78) 100%);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   position: sticky;
   top: 0;
-  z-index: 990;
+  z-index: 999;
 }
 
 .logo,
@@ -171,17 +183,17 @@ body {
 }
 
 .logo-text {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 900;
-  letter-spacing: 0.8px;
+  letter-spacing: 1.2px;
   color: #ffffff;
 }
 
 .logo-sub {
   font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 1.6px;
-  color: #8f98b2;
+  letter-spacing: 1.5px;
+  color: #8f9bb3;
   margin-top: 2px;
 }
 
@@ -198,41 +210,49 @@ body {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   padding: 6px 12px;
-  border-radius: 8px;
+  border-radius: 999px;
   text-decoration: none;
+  transition: 0.2s;
+}
+
+.nav-download-app:hover {
+  background: #ff2450;
+  border-color: #ff2450;
 }
 
 .nav-download-app.tv-btn,
 .footer-app-link.tv-btn {
-  border-color: rgba(168, 85, 247, 0.55);
-  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(168, 85, 247, 0.6);
+  background: rgba(168, 85, 247, 0.14);
 }
 
 /* ========================================================
-   TOP NOTICE MARQUEE
+   TOP SCROLLING NOTICE BAR
    ======================================================== */
 .jj-marquee-bar {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #16181f;
-  border-bottom: 1px solid rgba(255, 36, 80, 0.25);
+  background: linear-gradient(90deg, rgba(120, 18, 38, 0.52) 0%, rgba(18, 22, 34, 0.96) 55%, rgba(120, 18, 38, 0.4) 100%);
+  border-bottom: 1px solid rgba(255, 36, 80, 0.28);
   padding: 6px 4%;
   position: relative;
   z-index: 950;
 }
 
 .jj-marquee-badge {
-  background: #ff2450;
-  color: #fff;
+  background: rgba(255, 36, 80, 0.22);
+  border: 1px solid rgba(255, 36, 80, 0.55);
+  color: #ff7a98;
   font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.7px;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 5px;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -246,8 +266,13 @@ body {
   display: inline-block;
   padding-left: 100%;
   font-size: 12px;
-  color: #e1e6f0;
+  font-weight: 500;
+  color: #e2e8f0;
   animation: jjScrollMarquee 22s linear infinite;
+}
+
+.jj-marquee-track:hover {
+  animation-play-state: paused;
 }
 
 @keyframes jjScrollMarquee {
@@ -264,31 +289,34 @@ body {
 
 .jj-marquee-item-link {
   background: rgba(255, 36, 80, 0.24);
-  border: 1px solid rgba(255, 36, 80, 0.6);
-  color: #fff;
+  border: 1px solid rgba(255, 36, 80, 0.65);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 5px;
   text-decoration: none;
 }
 
 .jj-marquee-close {
   background: transparent;
   border: none;
-  color: #8f98b2;
+  color: #94a3b8;
+  width: 24px;
+  height: 24px;
   font-size: 16px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 /* ========================================================
-   JIOHOTSTAR HERO CAROUSEL
+   JIOHOTSTAR HERO SPOTLIGHT CAROUSEL
    ======================================================== */
 .hero-carousel {
   position: relative;
   width: 100%;
   min-height: 390px;
-  background: #0f1014;
+  background: #0b0d14;
   overflow: hidden;
 }
 
@@ -301,15 +329,17 @@ body {
 .banner-slide {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.45s ease, visibility 0.45s ease;
+  transition: opacity 0.5s ease, visibility 0.5s ease;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 24px 5% 32px;
-  text-align: center;
+  padding: 24px 5% 34px;
+  z-index: 1;
 }
 
 .banner-slide.active {
@@ -329,14 +359,14 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 20%;
-  filter: brightness(0.75);
+  object-position: center 22%;
+  filter: brightness(0.72);
 }
 
 .banner-vignette {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 16, 20, 0.1) 0%, rgba(15, 16, 20, 0.55) 55%, #0f1014 100%);
+  background: linear-gradient(180deg, rgba(11,13,20,0.12) 0%, rgba(11,13,20,0.45) 50%, #0b0d14 100%);
 }
 
 .banner-overlay-content {
@@ -347,29 +377,56 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-align: center;
   gap: 8px;
+}
+
+.banner-badge-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.banner-badge-tag {
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 5px;
+  text-transform: uppercase;
+}
+
+.banner-badge-tag.crimson {
+  background: rgba(255, 36, 80, 0.25);
+  color: #ff8aa3;
 }
 
 .banner-title {
   font-size: clamp(24px, 6vw, 38px);
   font-weight: 900;
   margin: 0;
-  line-height: 1.08;
+  line-height: 1.1;
   color: #ffffff;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.4px;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
 }
 
 .banner-title span {
   color: #ff2450;
 }
 
-.banner-meta-line {
-  font-size: 12px;
-  font-weight: 600;
-  color: #d1d5db;
-  letter-spacing: 0.2px;
+.banner-desc {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #cbd5e1;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .banner-action-row {
@@ -378,32 +435,36 @@ body {
   justify-content: center;
   gap: 10px;
   margin-top: 6px;
+  width: 100%;
 }
 
 .btn-banner-primary {
-  background: #ffffff;
-  color: #0f1014;
+  background: linear-gradient(90deg, #1b6dff 0%, #c81d77 100%);
   border: none;
+  color: #ffffff;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13.5px;
   padding: 11px 28px;
   border-radius: 10px;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 8px;
   cursor: pointer;
+  box-shadow: 0 8px 24px rgba(27, 109, 255, 0.32);
 }
 
-.btn-banner-plus {
+.btn-banner-secondary {
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 16px;
   width: 42px;
   height: 42px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-  font-size: 20px;
-  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -424,7 +485,7 @@ body {
 .banner-dot {
   width: 6px;
   height: 6px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.28);
   transition: width 0.25s ease, background 0.25s ease;
 }
@@ -451,20 +512,21 @@ body {
 }
 
 .menu-btn {
-  background: #1b1d24;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  color: #c5cad6;
+  background: #161923;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
   padding: 7px 16px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   border-radius: 8px;
   cursor: pointer;
+  transition: 0.2s;
 }
 
 .menu-btn.active {
   background: #ffffff;
   border-color: #ffffff;
-  color: #0f1014;
+  color: #0b0d14;
 }
 
 .jj-shelf-section {
@@ -478,7 +540,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 11px;
 }
 
 .shelf-heading h2,
@@ -487,22 +549,21 @@ body {
   font-size: 16.5px;
   font-weight: 800;
   color: #ffffff;
+  letter-spacing: 0.1px;
 }
 
 .shelf-count,
 #movieCount,
-#seriesCount,
 #searchResultCount,
-#watchlistCount,
-#ratedCount {
+#mySpaceWatchlistCount {
   font-size: 12px;
-  color: #8f98b2;
+  color: #8b9bb4;
   font-weight: 600;
 }
 
 .jj-horizontal-row {
   display: flex;
-  gap: 9px;
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 4px;
   scroll-snap-type: x proximity;
@@ -518,13 +579,18 @@ body {
   scroll-snap-align: start;
 }
 
-.container {
-  padding: 8px 4% 24px;
+.container,
+.search-results-section,
+#updatesTabSection,
+#mySpaceSection {
+  padding: 10px 4% 28px;
   max-width: 1600px;
   margin: auto;
 }
 
-/* Exact JioHotstar 3-Column Poster Grid */
+/* ========================================================
+   3-COLUMN POSTER GRID (JIOHOTSTAR CLEAN CARDS)
+   ======================================================== */
 .movie-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -534,7 +600,10 @@ body {
 .movie-card {
   position: relative;
   min-width: 0;
+  background: transparent;
   border-radius: 8px;
+  display: flex;
+  flex-direction: column;
   cursor: pointer;
   transition: transform 0.16s ease;
 }
@@ -549,34 +618,39 @@ body {
   aspect-ratio: 2 / 3;
   border-radius: 8px;
   overflow: hidden;
-  background: #181a21;
+  background: #161923;
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .card-badge-top-left {
   position: absolute;
   top: 5px;
   left: 5px;
-  background: rgba(15, 16, 20, 0.84);
-  color: #e5e7eb;
-  font-size: 8px;
+  background: rgba(11, 13, 20, 0.82);
+  color: #e2e8f0;
+  font-size: 7.5px;
   font-weight: 800;
   padding: 2px 5px;
   border-radius: 4px;
-  z-index: 4;
+  z-index: 5;
   text-transform: uppercase;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-badge-top-right {
   position: absolute;
-  bottom: 5px;
+  top: 5px;
   right: 5px;
-  background: rgba(15, 16, 20, 0.85);
+  background: rgba(11, 13, 20, 0.82);
   color: #fbbf24;
-  font-size: 8px;
+  font-size: 7.5px;
   font-weight: 800;
   padding: 2px 5px;
   border-radius: 4px;
-  z-index: 4;
+  z-index: 5;
 }
 
 .poster {
@@ -597,47 +671,36 @@ body {
   color: #ff4166;
   font-size: 12px;
   font-weight: 800;
-  background: #181a21;
 }
 
 .movie-info {
-  padding: 5px 2px 0;
+  padding: 5px 1px 0;
 }
 
 .movie-info h3 {
   margin: 0;
   font-size: 11.5px;
   font-weight: 600;
-  color: #d7dce6;
+  line-height: 1.25;
+  color: #d8dee9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.empty-message {
-  text-align: center;
-  color: #8f98b2;
-  font-size: 13px;
-  padding: 28px 10px;
+.movie-meta {
+  display: none;
 }
 
 /* ========================================================
-   SEARCH & MY SPACE VIEWS
+   SEARCH, UPDATES & MY SPACE TABS
    ======================================================== */
-.tab-view-section {
-  min-height: 75vh;
-  padding-top: 8px;
-}
-
 .spotlight-search-container {
-  max-width: 900px;
-  margin: 8px auto 12px;
-  padding: 0 4%;
+  margin: 6px 0 12px;
 }
 
 .spotlight-search-box {
-  background: #1b1d24;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #ffffff;
   border-radius: 10px;
   padding: 11px 14px;
   display: flex;
@@ -645,12 +708,8 @@ body {
   gap: 10px;
 }
 
-.spotlight-search-box:focus-within {
-  border-color: #ffffff;
-}
-
-.search-svg-icon {
-  color: #9ca3af;
+.search-lens-svg {
+  color: #1e293b;
   flex-shrink: 0;
 }
 
@@ -658,149 +717,265 @@ body {
   background: transparent;
   border: none;
   outline: none;
-  color: #ffffff;
+  color: #0f172a;
   font-size: 14.5px;
+  font-weight: 600;
   width: 100%;
 }
 
 #searchInput::placeholder {
-  color: #7c8499;
+  color: #64748b;
+  font-weight: 500;
 }
 
 .clear-search-btn {
-  background: rgba(255, 255, 255, 0.14);
+  background: #e2e8f0;
   border: none;
-  color: #ffffff;
+  color: #0f172a;
   width: 24px;
   height: 24px;
   border-radius: 50%;
   cursor: pointer;
+  font-weight: 700;
 }
 
-.myspace-header {
+.jj-tab-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.jj-tab-page-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.jj-pill-switch {
+  display: flex;
+  gap: 8px;
+}
+
+.jj-pill-btn {
+  background: #161923;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 7px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.jj-pill-btn.active {
+  background: #ffffff;
+  color: #0b0d14;
+  border-color: #ffffff;
+}
+
+.jj-myspace-hero {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px 4% 16px;
-  background: linear-gradient(180deg, #191d2b 0%, #0f1014 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  margin-bottom: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #161c2e 0%, #10131d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 12px;
 }
 
-.myspace-avatar {
+.jj-myspace-avatar {
   width: 52px;
   height: 52px;
   border-radius: 50%;
   background: linear-gradient(135deg, #ff2450, #ff6b00);
-  color: #fff;
-  font-size: 20px;
-  font-weight: 900;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffffff;
+  flex-shrink: 0;
 }
 
-.myspace-title {
-  margin: 0;
-  font-size: 19px;
+.jj-myspace-meta h2 {
+  margin: 0 0 3px;
+  font-size: 18px;
   font-weight: 800;
-  color: #fff;
 }
 
-.myspace-sub {
-  margin: 3px 0 0;
+.jj-myspace-meta p {
+  margin: 0;
   font-size: 12px;
-  color: #8f98b2;
+  color: #94a3b8;
 }
 
-.myspace-telegram-card {
-  margin-top: 26px;
-  padding: 16px;
-  background: #171922;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+.jj-myspace-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #141824;
+  border: 1px solid rgba(56, 189, 248, 0.25);
 }
 
-.myspace-telegram-card h3 {
-  margin: 0 0 3px;
+.jj-myspace-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jj-myspace-card-info strong {
   font-size: 14px;
-  color: #fff;
+  color: #ffffff;
 }
 
-.myspace-telegram-card p {
-  margin: 0;
-  font-size: 12px;
-  color: #8f98b2;
+.jj-myspace-card-info span {
+  font-size: 11.5px;
+  color: #94a3b8;
 }
 
-.myspace-tg-btn {
-  background: #ffffff;
-  color: #0f1014;
+.jj-myspace-join-btn {
+  background: #1b6dff;
+  color: #ffffff;
   text-decoration: none;
   font-size: 12px;
   font-weight: 800;
-  padding: 9px 14px;
+  padding: 8px 14px;
   border-radius: 8px;
   white-space: nowrap;
 }
 
+.empty-message {
+  text-align: center;
+  color: #8b9bb4;
+  padding: 28px 10px;
+  font-size: 13px;
+}
+
 /* ========================================================
-   JIOHOTSTAR FULL-SCREEN DETAIL PAGE MODAL
+   JIOHOTSTAR BOTTOM NAVIGATION BAR
    ======================================================== */
-.modal {
+.jj-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62px;
+  background: rgba(11, 13, 20, 0.97);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  z-index: 990;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.jj-bnav-item {
+  background: none;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #7c879d;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 6px 14px;
+  cursor: pointer;
+  position: relative;
+}
+
+.jj-bnav-item.active {
+  color: #ffffff;
+}
+
+.jj-bnav-item.active::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  width: 34px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b6dff, #ff2450);
+  box-shadow: 0 2px 12px rgba(27, 109, 255, 0.8);
+}
+
+.jj-bnav-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff2450, #ff6b00);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ========================================================
+   JIOHOTSTAR FULL-SCREEN MOVIE DETAILS MODAL
+   ======================================================== */
+.modal.hs-detail-modal {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: #0f1014;
+  background: #0b0d14;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  display: block;
+  padding: 0;
 }
 
-.modal-content {
+.modal-content.hs-detail-sheet {
   position: relative;
   width: 100%;
-  max-width: 640px;
+  max-width: 680px;
   min-height: 100vh;
   margin: 0 auto;
-  background: #0f1014;
-  padding-bottom: 84px;
-  color: #e5e7eb;
+  background: #0b0d14;
+  color: #f5f7fb;
+  padding: 0 0 84px;
+  border: none;
+  border-radius: 0;
 }
 
-.close-button {
+.close-button.hs-close-btn {
   position: fixed;
   top: 14px;
   right: 14px;
+  z-index: 1250;
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: rgba(15, 16, 20, 0.72);
+  background: rgba(11, 13, 20, 0.65);
   backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #ffffff;
-  font-size: 16px;
-  font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 1250;
 }
 
-/* Hero Banner Inside Detail Page */
-.hs-detail-hero {
+.hs-hero-banner {
   position: relative;
   width: 100%;
-  height: 270px;
+  height: 36vh;
+  min-height: 230px;
+  max-height: 360px;
   overflow: hidden;
-  background: #16181f;
+  background: #12151f;
 }
 
-.hs-detail-hero-img {
+.hs-hero-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -808,23 +983,26 @@ body {
   display: block;
 }
 
-.hs-detail-hero-fade {
+.hs-hero-fade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 16, 20, 0.25) 0%, rgba(15, 16, 20, 0.35) 50%, #0f1014 100%);
+  background: linear-gradient(180deg, rgba(11,13,20,0.35) 0%, rgba(11,13,20,0.08) 38%, rgba(11,13,20,0.85) 82%, #0b0d14 100%);
 }
 
-/* Centered Title, Rating & Meta Row */
 .hs-detail-body {
   padding: 0 16px;
-  margin-top: -22px;
+  margin-top: -28px;
   position: relative;
-  z-index: 5;
+  z-index: 4;
+}
+
+.hs-title-block {
+  text-align: center;
+  margin-bottom: 16px;
 }
 
 .hs-detail-title {
-  margin: 0;
-  text-align: center;
+  margin: 0 0 8px;
   font-size: 25px;
   font-weight: 900;
   line-height: 1.15;
@@ -832,194 +1010,169 @@ body {
   letter-spacing: 0.3px;
 }
 
-.hs-detail-rating {
-  text-align: center;
+.hs-audio-highlight {
+  display: inline-block;
   font-size: 12.5px;
   font-weight: 700;
-  color: #4f9eff;
-  margin-top: 6px;
+  color: #38bdf8;
+  margin-bottom: 8px;
 }
 
-.hs-detail-meta {
+.hs-meta-strip {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #d1d5db;
+  color: #cbd5e1;
 }
 
 .hs-ua-pill {
   background: rgba(255, 255, 255, 0.14);
-  color: #f3f4f6;
+  color: #ffffff;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   padding: 2px 7px;
   border-radius: 4px;
 }
 
-/* Crisp White Full-Width Watch Now Button */
-.hs-watch-btn {
+/* White Full-Width Watch Now Button (Exact JioHotstar Style) */
+.hs-watch-now-btn {
   width: 100%;
-  margin-top: 16px;
-  padding: 14px 18px;
-  background: #ffffff;
-  color: #0f1014;
+  height: 48px;
   border: none;
   border-radius: 10px;
-  font-size: 15px;
+  background: #ffffff;
+  color: #0b0d14;
+  font-size: 15.5px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  transition: transform 0.14s ease, opacity 0.14s ease;
+  margin-bottom: 16px;
+  transition: transform 0.12s ease, opacity 0.15s ease;
 }
 
-.hs-watch-btn:active {
-  transform: scale(0.985);
+.hs-watch-now-btn:active {
+  transform: scale(0.98);
+  opacity: 0.9;
 }
 
-.hs-watch-btn.disabled {
-  background: #232630;
-  color: #9ca3af;
+.hs-watch-now-btn.coming-soon {
+  background: #1c202e;
+  color: #fbbf24;
+  border: 1px dashed rgba(251, 191, 36, 0.45);
   cursor: default;
 }
 
-/* Genre Pipe Strip & Description */
-.hs-genre-strip {
-  margin-top: 16px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #f3f4f6;
-  line-height: 1.4;
-}
-
-.hs-genre-strip span {
-  color: #6b7280;
-  margin: 0 6px;
-}
-
-.hs-synopsis {
-  margin: 8px 0 0;
+.hs-genre-line {
   font-size: 13px;
-  line-height: 1.52;
-  color: #9ca3af;
-}
-
-/* 4-Button JioHotstar Action Bar (Watchlist / Share / Download / Rate) */
-.hs-action-bar {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 20px 0 18px;
-  padding: 4px 0;
-}
-
-.hs-action-item {
-  background: transparent;
-  border: none;
-  color: #e5e7eb;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 8px;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  padding: 8px 4px;
-  position: relative;
-}
-
-.hs-action-item span {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #9ca3af;
-}
-
-.hs-action-item.active {
-  color: #ffffff;
-}
-
-.hs-action-item.active span {
-  color: #ffffff;
-}
-
-.hs-action-item.rated svg {
-  fill: #ff2450;
-  stroke: #ff2450;
-}
-
-.hs-dl-dot {
-  position: absolute;
-  top: 4px;
-  right: 26%;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-}
-
-/* Trailer Pill */
-.hs-trailer-row {
-  display: flex;
   gap: 8px;
-  margin-bottom: 16px;
 }
 
-.hs-trailer-link {
+.hs-genre-sep {
+  color: #475569;
+}
+
+.hs-desc-text {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
+.hs-trailer-inline {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #1b1d24;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #e5e7eb;
+  color: #cbd5e1;
   text-decoration: none;
   font-size: 12px;
   font-weight: 700;
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  margin-bottom: 16px;
 }
 
-/* More Like This Section */
-.hs-more-section {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+/* 4-Button Action Bar: Watchlist | Share | Download | Rate */
+.hs-action-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 8px 0 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 18px;
 }
 
-.hs-more-heading {
-  margin: 0 0 12px;
-  font-size: 16.5px;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-/* Screenshots inside Detail Page */
-.jj-screenshots-wrap {
-  margin: 18px 0 6px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.jj-screenshots-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: #ffffff;
-  margin: 0 0 10px;
-}
-
-.jj-screenshots-stack {
+.hs-action-btn {
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 4px;
+  border-radius: 10px;
 }
 
-.jj-screenshot-img {
-  width: 100%;
-  border-radius: 8px;
-  display: block;
+.hs-action-btn:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hs-action-btn span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.hs-action-btn.active {
+  color: #ff2450;
+}
+
+.hs-action-btn.active span {
+  color: #ffffff;
+}
+
+.hs-dl-badge-dot {
+  position: relative;
+}
+
+.hs-dl-count-badge {
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  background: #ff2450;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  line-height: 1.2;
+}
+
+/* More Like This Section inside Detail Modal */
+.hs-more-section {
+  margin-top: 18px;
+}
+
+.hs-more-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
 }
 
 /* ========================================================
@@ -1029,67 +1182,67 @@ body {
   position: fixed;
   inset: 0;
   z-index: 1500;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(4, 6, 12, 0.78);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
 }
 
-.jj-dl-sheet-card {
+.jj-dl-sheet {
   width: 100%;
-  max-width: 560px;
-  background: #16181f;
+  max-width: 540px;
+  max-height: 75vh;
+  background: #12151f;
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding: 10px 18px 26px;
-  max-height: 75vh;
   overflow-y: auto;
   animation: jjSheetUp 0.22s ease-out;
 }
 
 @keyframes jjSheetUp {
-  from { transform: translateY(40px); opacity: 0; }
+  from { transform: translateY(40px); opacity: 0.5; }
   to { transform: translateY(0); opacity: 1; }
 }
 
 .jj-dl-sheet-handle {
   width: 40px;
   height: 4px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
   margin: 0 auto 14px;
 }
 
 .jj-dl-sheet-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
   margin-bottom: 14px;
 }
 
 .jj-dl-sheet-head h3 {
-  margin: 0;
-  font-size: 16px;
+  margin: 0 0 2px;
+  font-size: 17px;
   font-weight: 800;
   color: #ffffff;
 }
 
 .jj-dl-bot-tag {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: #34d399;
 }
 
-.jj-dl-sheet-close {
+.jj-dl-close {
   background: rgba(255, 255, 255, 0.1);
   border: none;
-  color: #fff;
-  width: 30px;
-  height: 30px;
+  color: #ffffff;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
+  font-size: 20px;
   cursor: pointer;
 }
 
@@ -1100,7 +1253,7 @@ body {
 }
 
 .version-tile {
-  background: #1f222c;
+  background: #191d2b;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 12px;
   padding: 12px 14px;
@@ -1124,87 +1277,74 @@ body {
 
 .version-audio-sub {
   font-size: 11.5px;
-  color: #9ca3af;
+  color: #94a3b8;
 }
 
 .btn-tele-bot {
-  background: #ffffff;
-  color: #0f1014 !important;
+  background: linear-gradient(135deg, #ff2450, #ff6b00);
+  color: #ffffff !important;
   text-decoration: none;
   font-size: 12px;
   font-weight: 800;
   padding: 9px 15px;
-  border-radius: 8px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 
-/* ========================================================
-   JIOHOTSTAR BOTTOM NAVIGATION BAR
-   ======================================================== */
-.jj-bottom-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 62px;
-  background: rgba(15, 16, 20, 0.97);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  z-index: 1300;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+/* Screenshots & Coming Soon */
+.jj-coming-soon-box {
+  margin: 12px 0;
+  padding: 16px 14px;
+  text-align: center;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px dashed rgba(251, 191, 36, 0.4);
+  border-radius: 12px;
 }
 
-.jj-bnav-item {
-  background: transparent;
-  border: none;
+.jj-coming-soon-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fbbf24;
+  margin-bottom: 3px;
+}
+
+.jj-coming-soon-sub {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.jj-screenshots-wrap {
+  margin: 14px 0 8px;
+}
+
+.jj-screenshots-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  margin: 0 0 10px;
+}
+
+.jj-screenshots-stack {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  color: #7c8499;
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 6px 14px;
-  cursor: pointer;
+  gap: 8px;
 }
 
-.jj-bnav-item.active {
-  color: #ffffff;
+.jj-screenshot-img {
+  width: 100%;
+  border-radius: 8px;
+  display: block;
 }
 
-.jj-bnav-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #ff2450, #ff6b00);
-  color: #fff;
-  font-size: 9.5px;
-  font-weight: 900;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.jj-bnav-item.active .jj-bnav-avatar {
-  box-shadow: 0 0 0 2px #ffffff;
-}
-
-/* ========================================================
-   FOOTER & DESKTOP SCALING
-   ======================================================== */
 footer {
-  padding: 26px 15px 32px;
+  padding: 26px 15px 30px;
   text-align: center;
-  background: #0a0b0e;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: #080a10;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 footer p {
-  color: #6b7280;
+  color: #64748b;
   font-size: 12px;
   margin: 10px 0 14px;
 }
@@ -1218,38 +1358,78 @@ footer p {
 
 .footer-app-link {
   display: inline-block;
-  padding: 9px 18px;
+  padding: 9px 16px;
   color: #ffffff;
-  background: rgba(255, 36, 80, 0.14);
-  border: 1px solid rgba(255, 36, 80, 0.65);
+  background: rgba(255, 36, 80, 0.12);
+  border: 1px solid #ff2450;
   text-decoration: none;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 700;
 }
 
+/* Toast Notification */
+.jj-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 78px;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 2000;
+  background: rgba(22, 26, 38, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 9px 16px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  white-space: nowrap;
+}
+
+.jj-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Desktop / Tablet Scaling */
 @media (min-width: 768px) {
   .movie-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 13px;
+    gap: 12px;
   }
   .jj-horizontal-row .movie-card {
     flex: 0 0 148px;
   }
-  .hs-detail-hero {
-    height: 330px;
+  .hero-carousel,
+  .carousel-inner {
+    min-height: 460px;
   }
-  .close-button {
-    position: sticky;
-    float: right;
-    top: 14px;
-    right: 14px;
-    margin-bottom: -36px;
+  .modal-content.hs-detail-sheet {
+    margin: 24px auto;
+    min-height: auto;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .close-button.hs-close-btn {
+    position: absolute;
   }
 }
 
 @media (min-width: 1200px) {
   .movie-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .jj-bottom-nav {
+    display: none;
+  }
+  body {
+    padding-bottom: 0;
   }
 }
