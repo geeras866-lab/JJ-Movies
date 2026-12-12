@@ -71,9 +71,33 @@ jobs:
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<application/<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true" android:allowBackup="false"/g' "$MANIFEST"
-          sed -i 's/android:configChanges="[^"]*"/android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"/g' "$MANIFEST"
+          python3 - << 'PYEOF'
+          import re, xml.etree.ElementTree as ET
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p, encoding="utf-8").read()
+
+          def set_app_attr(xml_str, attr, val):
+              m = re.search(r'<application\b[^>]*>', xml_str, flags=re.S)
+              if not m:
+                  return xml_str
+              tag = m.group(0)
+              if re.search(rf'\b{re.escape(attr)}\s*=', tag):
+                  new_tag = re.sub(rf'\b{re.escape(attr)}\s*=\s*"[^"]*"', f'{attr}="{val}"', tag, count=1)
+              else:
+                  new_tag = tag.replace("<application", f'<application {attr}="{val}"', 1)
+              return xml_str[:m.start()] + new_tag + xml_str[m.end():]
+
+          s = set_app_attr(s, "android:usesCleartextTraffic", "true")
+          s = set_app_attr(s, "android:hardwareAccelerated", "true")
+          s = set_app_attr(s, "android:allowBackup", "false")
+          s = re.sub(
+              r'android:configChanges="[^"]*"',
+              'android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
+              s
+          )
+          ET.fromstring(s)
+          open(p, "w", encoding="utf-8").write(s)
+          PYEOF
 
           cat << 'EOF' > android/app/src/main/java/com/jjmovies/app/MainActivity.java
           package com.jjmovies.app;
@@ -370,6 +394,7 @@ jobs:
           EOF
 
           python3 - << 'PYEOF'
+          import xml.etree.ElementTree as ET
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p, encoding="utf-8").read()
           acts = ""
@@ -391,6 +416,7 @@ jobs:
           """
           if acts:
               s = s.replace("</application>", acts + "</application>", 1)
+              ET.fromstring(s)
               open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
