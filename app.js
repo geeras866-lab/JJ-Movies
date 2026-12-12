@@ -3,7 +3,7 @@
 
   var API_BASE = "./api";
   var TELEGRAM_BOT_USERNAME = "jj_files_bot";
-  var MOVIES_CACHE_KEY = "jj_movies_cache_v5";
+  var MOVIES_CACHE_KEY = "jj_movies_cache_v6";
   var WATCHLIST_KEY = "jj_watchlist_v1";
   var RATED_KEY = "jj_rated_v1";
 
@@ -26,6 +26,7 @@
   var activeBottomTab = "home";
   var updatesFilterType = "all";
   var jjActiveHls = null;
+  var tokenPrefetchCache = Object.create(null);
 
   window.__JJ_APP_BLOCKED = false;
 
@@ -46,7 +47,7 @@
     return isCap || isWv || isTvAppMode() || hasNativeVlcBridge() || window.location.protocol === "capacitor:" || window.location.hostname === "localhost";
   }
 
-  // ---------- PC Anti-Inspect & Leak Deterrent Layer ----------
+  // ---------- PC Anti-Inspect Guard ----------
   (function initAntiInspectGuard() {
     if (isRunningInsideApk() || isTvAppMode()) return;
 
@@ -113,13 +114,12 @@
       splash.remove();
       return;
     }
-    var delay = 950;
     setTimeout(function () {
       splash.classList.add("fade-out");
       setTimeout(function () {
         if (splash && splash.parentNode) splash.remove();
       }, 480);
-    }, delay);
+    }, 900);
   })();
 
   // ---------- Toast Helper ----------
@@ -179,6 +179,8 @@
         svg.innerHTML = added
           ? '<path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
           : '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/>';
+      } else if (btnEl.classList.contains("btn-banner-secondary")) {
+        btnEl.textContent = added ? "✓" : "+";
       }
     }
     renderWatchlistShelf();
@@ -245,6 +247,67 @@
       .filter(function (u) { return /^https?:\/\//i.test(u); });
   }
 
+  // ---------- Auto Pre-DVD / CAM / HD Print Detection ----------
+  function getPrintInfo(movie, extraVersions) {
+    var tag = String((movie && movie.printQuality) || "").trim().toUpperCase();
+    var combined = [
+      movie && movie.audioBadge,
+      movie && movie.pinLabel,
+      movie && movie.title,
+      movie && movie.description
+    ].filter(Boolean).join(" ");
+
+    if (Array.isArray(extraVersions) && extraVersions.length) {
+      combined += " " + extraVersions.map(function (v) {
+        return (v.quality || "") + " " + (v.audio_language || "");
+      }).join(" ");
+    }
+
+    if (!tag) {
+      if (/\b(hd[\s._-]*cam|cam[\s._-]*rip|cam)\b/i.test(combined)) {
+        tag = "CAM";
+      } else if (/\b(hdtc|hdts|v2[\s._-]*hdtc|telesync|telecine|ts[\s._-]*rip)\b/i.test(combined)) {
+        tag = "HDTC";
+      } else if (/\b(pre[\s._-]*dvd|predvd|dvd[\s._-]*scr|dvd[\s._-]*rip|theater[\s._-]*print|theatre[\s._-]*print|hq[\s._-]*s[\s._-]*print|s[\s._-]*print)\b/i.test(combined)) {
+        tag = "PRE-DVD";
+      } else if (movie && movie.screenshots && movie.screenshots.length > 0 && !/\b(ott|web[\s-]*dl|bluray|4k|atmos|dolby)\b/i.test(movie.audioBadge || "")) {
+        tag = "PRE-DVD";
+      }
+    }
+
+    if (tag === "CAM") {
+      return {
+        isPreDvd: true,
+        cardBadge: "CAM",
+        detailHighlight: "⚠ CAM • Theater Print",
+        genreTag: "CAM Print"
+      };
+    }
+    if (tag === "HDTC") {
+      return {
+        isPreDvd: true,
+        cardBadge: "HDTC",
+        detailHighlight: "⚠ HDTC • Theater Print",
+        genreTag: "HDTC Print"
+      };
+    }
+    if (tag === "PRE-DVD") {
+      return {
+        isPreDvd: true,
+        cardBadge: "PRE-DVD",
+        detailHighlight: "⚠ PRE-DVD • Theater Print",
+        genreTag: "Pre-DVD"
+      };
+    }
+
+    return {
+      isPreDvd: false,
+      cardBadge: (movie && (getMoviePinLabel(movie) || movie.category || (isSeries(movie) ? "SERIES" : "HD"))) || "HD",
+      detailHighlight: (movie && movie.audioBadge) || "HD • Dolby Audio",
+      genreTag: (movie && movie.audioBadge) || "Dolby HD"
+    };
+  }
+
   function applyAppDownloadUrlFromSettings(data) {
     if (isTvAppMode() || !Array.isArray(data)) return;
 
@@ -282,7 +345,7 @@
     }
   }
 
-  // ---------- Strict App Maintenance & Version Control (Mobile APK Only) ----------
+  // ---------- Strict App Maintenance & Version Control ----------
   function getInstalledApkVersionCode() {
     try {
       if (window.AndroidVlc && typeof window.AndroidVlc.getAppVersionCode === "function") {
@@ -431,7 +494,7 @@
     }
   }
 
-  // ---------- API & Stream Helpers ----------
+  // ---------- API & 0ms Background Token Prefetch ----------
   async function fetchFromApi(type, params) {
     var query = new URLSearchParams(Object.assign({ type: type }, params || {})).toString();
     var res = await fetch(API_BASE + "/movies?" + query, { cache: "no-store" });
@@ -516,11 +579,40 @@
     return isDirectVideoFile(normalizeStreamUrl(raw));
   }
 
+  function getTokenPrefetchKey(meta) {
+    if (!meta) return "";
+    var base = meta.episodeId ? ("ep_" + String(meta.episodeId)) : ("mv_" + String(meta.id || ""));
+    return base + "_s" + String(meta.server || "1");
+  }
+
+  function prefetchStreamToken(rawUrl, meta) {
+    var raw = String(rawUrl || "").trim();
+    if (!raw || !isOpaqueStreamRef(raw)) return Promise.resolve(normalizeStreamUrl(raw));
+
+    var key = getTokenPrefetchKey(meta);
+    var now = Date.now();
+    if (key && tokenPrefetchCache[key] && tokenPrefetchCache[key].exp > now) {
+      return tokenPrefetchCache[key].promise;
+    }
+
+    var p = fetchSignedStreamUrl(meta).catch(function (err) {
+      if (key && tokenPrefetchCache[key] && tokenPrefetchCache[key].promise === p) {
+        delete tokenPrefetchCache[key];
+      }
+      throw err;
+    });
+
+    if (key) {
+      tokenPrefetchCache[key] = { promise: p, exp: now + 90000 };
+    }
+    return p;
+  }
+
   async function resolvePlayableUrl(rawUrl, meta) {
     var raw = String(rawUrl || "").trim();
     if (!raw) throw new Error("Empty stream link");
     if (isOpaqueStreamRef(raw)) {
-      return fetchSignedStreamUrl(meta);
+      return prefetchStreamToken(raw, meta);
     }
     return normalizeStreamUrl(raw);
   }
@@ -655,7 +747,6 @@
       var vlcServer = servers.find(function (srv) { return isVlcCompatibleStream(srv.url); });
       if (vlcServer) {
         try {
-          showToast("Opening player...");
           var vlcMeta = Object.assign({}, meta || {}, { server: vlcServer.serverNum });
           var playable = await resolvePlayableUrl(vlcServer.url, vlcMeta);
           currentActiveStreamUrl = playable;
@@ -932,6 +1023,7 @@
         stream1: String(item.stream_url_1 || "").trim(),
         stream2: String(item.stream_url_2 || "").trim(),
         audioBadge: String(item.audio_badge || "").trim(),
+        printQuality: String(item.print_quality || "").trim(),
         screenshots: parseScreenshotsList(item.screenshots || item.screenshots_text || ""),
         createdAt: item.created_at || ""
       };
@@ -982,7 +1074,8 @@
     if (!showpiece.length) return;
 
     bannerContainer.innerHTML = showpiece.map(function (movie, index) {
-      var tagBadge = getMoviePinLabel(movie) || (isSeries(movie) ? "SERIES" : "FEATURED");
+      var printInfo = getPrintInfo(movie);
+      var tagBadge = printInfo.isPreDvd ? printInfo.cardBadge : (getMoviePinLabel(movie) || (isSeries(movie) ? "SERIES" : "FEATURED"));
       var posterSrc = getAdaptivePosterUrl(movie.poster, true);
       var hasStream = !isSeries(movie) && Boolean(movie.stream1 || movie.stream2);
       var inWl = isInWatchlist(movie.id);
@@ -994,7 +1087,7 @@
           '</div>' +
           '<div class="banner-overlay-content">' +
             '<div class="banner-badge-group">' +
-              '<span class="banner-badge-tag crimson">' + escapeHTML(tagBadge) + '</span>' +
+              '<span class="banner-badge-tag ' + (printInfo.isPreDvd ? "predvd" : "crimson") + '">' + escapeHTML(tagBadge) + '</span>' +
               '<span class="banner-badge-tag">' + escapeHTML(movie.year || "2026") + '</span>' +
               (movie.runtime ? '<span class="banner-badge-tag">' + escapeHTML(movie.runtime) + '</span>' : '') +
               (movie.category ? '<span class="banner-badge-tag">' + escapeHTML(movie.category) + '</span>' : '') +
@@ -1033,6 +1126,7 @@
   }
 
   function createMovieCard(movie) {
+    var printInfo = getPrintInfo(movie);
     var card = document.createElement("article");
     card.className = "movie-card";
     card.addEventListener("click", function () { showMovieDetails(movie.id); });
@@ -1041,8 +1135,8 @@
     wrapper.className = "card-poster-wrapper";
 
     var badgeLeft = document.createElement("div");
-    badgeLeft.className = "card-badge-top-left";
-    badgeLeft.textContent = getMoviePinLabel(movie) || movie.category || (isSeries(movie) ? "SERIES" : "HD");
+    badgeLeft.className = "card-badge-top-left" + (printInfo.isPreDvd ? " predvd" : "");
+    badgeLeft.textContent = printInfo.cardBadge;
 
     var badgeRight = document.createElement("div");
     badgeRight.className = "card-badge-top-right";
@@ -1187,6 +1281,14 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
+      // Prefetch first playable episode token in background
+      var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
+      if (firstEp) {
+        var epUrl = firstEp.stream_url_1 || firstEp.stream_url_2;
+        var epSlot = firstEp.stream_url_1 ? "1" : "2";
+        prefetchStreamToken(epUrl, { id: movie.id, episodeId: firstEp.id, server: epSlot }).catch(function () {});
+      }
+
       function draw() {
         var tabs = '<div class="jj-season-tabs">' + seasons.map(function (n) {
           return '<button type="button" class="jj-season-btn' + (n === activeSeason ? " active" : "") + '" data-season="' + n + '">Season ' + n + '</button>';
@@ -1294,7 +1396,7 @@
     return sameCat.concat(others).slice(0, 9);
   }
 
-  // ---------- JioHotstar-Style Full-Screen Movie Details ----------
+  // ---------- Full-Screen Movie Details ----------
   async function showMovieDetails(movieId) {
     if (window.__JJ_APP_BLOCKED) return;
     var movie = movies.find(function (item) { return String(item.id) === String(movieId); });
@@ -1310,6 +1412,7 @@
     var hasStream = Boolean(movie.stream1 || movie.stream2);
     var inWl = isInWatchlist(movie.id);
     var liked = isRated(movie.id);
+    var printInfo = getPrintInfo(movie);
 
     var primaryCtaHTML = "";
     if (!seriesMode && hasStream) {
@@ -1345,8 +1448,7 @@
     var genreParts = [];
     if (movie.category) genreParts.push(movie.category);
     genreParts.push(seriesMode ? "Web Series" : "Movie");
-    if (movie.audioBadge) genreParts.push(movie.audioBadge);
-    else genreParts.push("Dolby HD");
+    genreParts.push(printInfo.genreTag);
 
     var genreHTML = genreParts.map(function (g) {
       return '<span>' + escapeHTML(g) + '</span>';
@@ -1360,7 +1462,7 @@
       '<div class="hs-detail-body">' +
         '<div class="hs-title-block">' +
           '<h2 class="hs-detail-title">' + escapeHTML(movie.title) + '</h2>' +
-          '<div class="hs-audio-highlight">' + escapeHTML(movie.audioBadge || "HD • Dolby Audio") + '</div>' +
+          '<div id="hsAudioHighlight" class="hs-audio-highlight' + (printInfo.isPreDvd ? " predvd" : "") + '">' + escapeHTML(printInfo.detailHighlight) + '</div>' +
           '<div class="hs-meta-strip">' +
             '<span>' + escapeHTML(movie.year || "2026") + '</span>' +
             '<span class="hs-ua-pill">U/A 13+</span>' +
@@ -1371,7 +1473,7 @@
 
         primaryCtaHTML +
 
-        '<div class="hs-genre-line">' + genreHTML + '</div>' +
+        '<div id="hsGenreLine" class="hs-genre-line">' + genreHTML + '</div>' +
         '<p class="hs-desc-text">' + escapeHTML(movie.description || "Stream in high definition or grab fast Telegram quality files on JJ Movies.") + '</p>' +
         '<a href="' + escapeHTML(trailerLink) + '" target="_blank" rel="noopener noreferrer" class="hs-trailer-inline">▶ Watch Trailer</a>' +
 
@@ -1439,9 +1541,16 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
+    // 0ms Instant Playback: Prefetch stream token while user views detail page
+    if (!seriesMode && hasStream) {
+      var prefUrl = movie.stream1 || movie.stream2;
+      var prefSlot = movie.stream1 ? "1" : "2";
+      prefetchStreamToken(prefUrl, { id: movie.id, server: prefSlot }).catch(function () {});
+    }
+
     if (seriesMode) loadEpisodes(movie);
 
-    // Fetch Telegram download versions in background for Download button
+    // Fetch Telegram download versions in background
     try {
       var versions = await fetchFromApi("versions", { movie_id: movieId });
       if (String(currentDetailMovieId) !== String(movieId)) return;
@@ -1452,6 +1561,26 @@
       if (badge && currentDetailVersions.length > 0) {
         badge.textContent = String(currentDetailVersions.length);
         badge.style.display = "inline-block";
+      }
+
+      // Re-check print quality if Telegram versions indicate Pre-DVD / CAM
+      if (!printInfo.isPreDvd && currentDetailVersions.length > 0) {
+        var updatedInfo = getPrintInfo(movie, currentDetailVersions);
+        if (updatedInfo.isPreDvd) {
+          var hl = document.getElementById("hsAudioHighlight");
+          if (hl) {
+            hl.textContent = updatedInfo.detailHighlight;
+            hl.classList.add("predvd");
+          }
+          var gl = document.getElementById("hsGenreLine");
+          if (gl) {
+            var parts = [];
+            if (movie.category) parts.push(movie.category);
+            parts.push(seriesMode ? "Web Series" : "Movie");
+            parts.push(updatedInfo.genreTag);
+            gl.innerHTML = parts.map(function (g) { return '<span>' + escapeHTML(g) + '</span>'; }).join('<span class="hs-genre-sep">|</span>');
+          }
+        }
       }
 
       var sheetBackdrop = document.getElementById("jjDownloadSheetBackdrop");
