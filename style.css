@@ -310,7 +310,7 @@ input, textarea {
 }
 
 /* ========================================================
-   JIOHOTSTAR HERO SPOTLIGHT CAROUSEL
+   HERO SPOTLIGHT CAROUSEL (JJ MOVIES CRIMSON-ORANGE BRAND)
    ======================================================== */
 .hero-carousel {
   position: relative;
@@ -400,8 +400,14 @@ input, textarea {
 }
 
 .banner-badge-tag.crimson {
-  background: rgba(255, 36, 80, 0.25);
+  background: rgba(255, 36, 80, 0.28);
   color: #ff8aa3;
+}
+
+.banner-badge-tag.predvd {
+  background: rgba(245, 158, 11, 0.26);
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fbbf24;
 }
 
 .banner-title {
@@ -439,7 +445,7 @@ input, textarea {
 }
 
 .btn-banner-primary {
-  background: linear-gradient(90deg, #1b6dff 0%, #c81d77 100%);
+  background: linear-gradient(135deg, #ff2450 0%, #ff6b00 100%);
   border: none;
   color: #ffffff;
   font-weight: 800;
@@ -452,7 +458,11 @@ input, textarea {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(27, 109, 255, 0.32);
+  box-shadow: 0 8px 24px rgba(255, 36, 80, 0.42);
+}
+
+.btn-banner-primary:active {
+  transform: scale(0.97);
 }
 
 .btn-banner-secondary {
@@ -492,7 +502,7 @@ input, textarea {
 
 .banner-dot.active {
   width: 18px;
-  background: #ffffff;
+  background: linear-gradient(90deg, #ff2450, #ff6b00);
 }
 
 /* ========================================================
@@ -589,7 +599,7 @@ input, textarea {
 }
 
 /* ========================================================
-   3-COLUMN POSTER GRID (JIOHOTSTAR CLEAN CARDS)
+   3-COLUMN POSTER GRID
    ======================================================== */
 .movie-grid {
   display: grid;
@@ -626,7 +636,7 @@ input, textarea {
   position: absolute;
   top: 5px;
   left: 5px;
-  background: rgba(11, 13, 20, 0.82);
+  background: rgba(11, 13, 20, 0.85);
   color: #e2e8f0;
   font-size: 7.5px;
   font-weight: 800;
@@ -640,11 +650,16 @@ input, textarea {
   white-space: nowrap;
 }
 
+.card-badge-top-left.predvd {
+  background: rgba(245, 158, 11, 0.94);
+  color: #0b0d14;
+}
+
 .card-badge-top-right {
   position: absolute;
   top: 5px;
   right: 5px;
-  background: rgba(11, 13, 20, 0.82);
+  background: rgba(11, 13, 20, 0.85);
   color: #fbbf24;
   font-size: 7.5px;
   font-weight: 800;
@@ -820,7 +835,7 @@ input, textarea {
   padding: 14px 16px;
   border-radius: 12px;
   background: #141824;
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  border: 1px solid rgba(255, 36, 80, 0.3);
 }
 
 .jj-myspace-card-info {
@@ -840,7 +855,7 @@ input, textarea {
 }
 
 .jj-myspace-join-btn {
-  background: #1b6dff;
+  background: linear-gradient(135deg, #ff2450, #ff6b00);
   color: #ffffff;
   text-decoration: none;
   font-size: 12px;
@@ -858,7 +873,7 @@ input, textarea {
 }
 
 /* ========================================================
-   JIOHOTSTAR BOTTOM NAVIGATION BAR
+   BOTTOM NAVIGATION BAR (JJ MOVIES CRIMSON-ORANGE GLOW)
    ======================================================== */
 .jj-bottom-nav {
   position: fixed;
@@ -904,8 +919,8 @@ input, textarea {
   width: 34px;
   height: 2.5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #1b6dff, #ff2450);
-  box-shadow: 0 2px 12px rgba(27, 109, 255, 0.8);
+  background: linear-gradient(90deg, #ff2450, #ff6b00);
+  box-shadow: 0 2px 12px rgba(255, 36, 80, 0.85);
 }
 
 .jj-bnav-avatar {
@@ -922,7 +937,7 @@ input, textarea {
 }
 
 /* ========================================================
-   JIOHOTSTAR FULL-SCREEN MOVIE DETAILS MODAL
+   FULL-SCREEN MOVIE DETAILS MODAL
    ======================================================== */
 .modal.hs-detail-modal {
   position: fixed;
@@ -1018,6 +1033,14 @@ input, textarea {
   margin-bottom: 8px;
 }
 
+.hs-audio-highlight.predvd {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  padding: 3px 10px;
+  border-radius: 6px;
+}
+
 .hs-meta-strip {
   display: flex;
   align-items: center;
@@ -1038,7 +1061,7 @@ input, textarea {
   border-radius: 4px;
 }
 
-/* White Full-Width Watch Now Button (Exact JioHotstar Style) */
+/* White Full-Width Watch Now Button */
 .hs-watch-now-btn {
   width: 100%;
   height: 48px;
@@ -1154,7 +1177,7 @@ input, textarea {
   position: absolute;
   top: -4px;
   right: -8px;
-  background: #ff2450;
+  background: linear-gradient(135deg, #ff2450, #ff6b00);
   color: #ffffff;
   font-size: 9px;
   font-weight: 800;
@@ -1163,7 +1186,7 @@ input, textarea {
   line-height: 1.2;
 }
 
-/* More Like This Section inside Detail Modal */
+/* More Like This Section */
 .hs-more-section {
   margin-top: 18px;
 }
