@@ -5,6 +5,22 @@ const ALLOWED_ORIGINS = [
   "capacitor://localhost"
 ];
 
+// Fast in-isolate edge caches (cleared automatically on expiry)
+let workerUrlCache = { url: "", exp: 0 };
+const streamPathCache = new Map();
+const signedTokenCache = new Map();
+
+const WORKER_URL_TTL_MS = 120000;   // 2 min
+const STREAM_PATH_TTL_MS = 60000;   // 1 min
+const TOKEN_CACHE_TTL_MS = 90000;   // 90 sec (per IP + file)
+const MAX_CACHE_ENTRIES = 400;
+
+function trimMap(map) {
+  if (map.size <= MAX_CACHE_ENTRIES) return;
+  const firstKey = map.keys().next().value;
+  if (firstKey !== undefined) map.delete(firstKey);
+}
+
 function isAllowedOriginOrReferer(request) {
   const origin = String(request.headers.get("Origin") || "").trim();
   const referer = String(request.headers.get("Referer") || "").trim();
@@ -12,16 +28,12 @@ function isAllowedOriginOrReferer(request) {
   const secFetchDest = String(request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
   const secFetchMode = String(request.headers.get("Sec-Fetch-Mode") || "").toLowerCase();
 
-  // Block direct browser navigation / copy-paste in address bar
   if (secFetchDest === "document" || secFetchMode === "navigate") {
     return false;
   }
-
-  // Require custom header from our app/frontend
   if (xReq !== "JJMovies") {
     return false;
   }
-
   if (origin && origin !== "null" && !ALLOWED_ORIGINS.some((o) => origin.startsWith(o))) {
     return false;
   }
@@ -35,6 +47,11 @@ function isAllowedOriginOrReferer(request) {
 }
 
 async function getActiveWorkerUrl(env) {
+  const now = Date.now();
+  if (workerUrlCache.url && workerUrlCache.exp > now) {
+    return workerUrlCache.url;
+  }
+
   const vaultUrl = String(env.VAULT_SUPABASE_URL || env.MAIN_SB_URL || "").trim();
   const vaultKey = String(
     env.VAULT_SERVICE_KEY || env.MAIN_SB_KEY || env.VAULT_ANON_KEY || ""
@@ -46,15 +63,12 @@ async function getActiveWorkerUrl(env) {
         vaultUrl.replace(/\/+$/, "") +
         "/rest/v1/cf_accounts?select=stream_url&is_active=eq.true&limit=1";
 
-      const headers = {
-        apikey: vaultKey,
-        "Cache-Control": "no-store"
-      };
+      const headers = { apikey: vaultKey };
       if (vaultKey.startsWith("eyJ")) {
         headers.Authorization = "Bearer " + vaultKey;
       }
 
-      const res = await fetch(endpoint, { cache: "no-store", headers });
+      const res = await fetch(endpoint, { headers });
       if (res.ok) {
         const rows = await res.json();
         const activeUrl =
@@ -62,13 +76,19 @@ async function getActiveWorkerUrl(env) {
             ? String(rows[0].stream_url).trim()
             : "";
         if (activeUrl && /^https?:\/\//i.test(activeUrl)) {
-          return activeUrl.replace(/\/+$/, "");
+          const clean = activeUrl.replace(/\/+$/, "");
+          workerUrlCache = { url: clean, exp: now + WORKER_URL_TTL_MS };
+          return clean;
         }
       }
     } catch (_) {}
   }
 
-  return String(env.STREAM_WORKER_URL || "").trim().replace(/\/+$/, "");
+  const fallback = String(env.STREAM_WORKER_URL || "").trim().replace(/\/+$/, "");
+  if (fallback) {
+    workerUrlCache = { url: fallback, exp: now + WORKER_URL_TTL_MS };
+  }
+  return fallback;
 }
 
 function extractPrivateB2Path(rawUrl) {
@@ -99,6 +119,13 @@ function extractPrivateB2Path(rawUrl) {
 }
 
 async function resolveStreamPathById(env, id, episodeId, server) {
+  const cacheKey = `${episodeId ? "ep:" + episodeId : "mv:" + id}:${server}`;
+  const now = Date.now();
+  const cached = streamPathCache.get(cacheKey);
+  if (cached && cached.exp > now) {
+    return cached.val;
+  }
+
   const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const sbKey = String(
     env.SUPABASE_KEY || env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || ""
@@ -108,50 +135,52 @@ async function resolveStreamPathById(env, id, episodeId, server) {
 
   const headers = {
     apikey: sbKey,
-    "Content-Type": "application/json",
-    "Cache-Control": "no-store"
+    "Content-Type": "application/json"
   };
   if (sbKey.startsWith("eyJ")) {
     headers.Authorization = "Bearer " + sbKey;
   }
 
   const slot = server === "2" ? "stream_url_2" : "stream_url_1";
+  let found = "";
 
   if (episodeId) {
     try {
       const res = await fetch(
         `${sbUrl}/rest/v1/episodes?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(episodeId)}&limit=1`,
-        { cache: "no-store", headers }
+        { headers }
       );
       if (res.ok) {
         const rows = await res.json();
         const row = rows && rows[0];
         if (row) {
-          const found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
-          if (found) return found;
+          found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
         }
       }
     } catch (_) {}
   }
 
-  if (id) {
+  if (!found && id) {
     try {
       const res = await fetch(
         `${sbUrl}/rest/v1/movies?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(id)}&limit=1`,
-        { cache: "no-store", headers }
+        { headers }
       );
       if (res.ok) {
         const rows = await res.json();
         const row = rows && rows[0];
         if (row) {
-          const found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
-          if (found) return found;
+          found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
         }
       }
     } catch (_) {}
   }
 
-  return "";
+  if (found) {
+    streamPathCache.set(cacheKey, { val: found, exp: now + STREAM_PATH_TTL_MS });
+    trimMap(streamPathCache);
+  }
+  return found;
 }
 
 export async function onRequestGet(context) {
@@ -176,7 +205,12 @@ export async function onRequestGet(context) {
     });
   }
 
-  const file = await resolveStreamPathById(env, id, episodeId, server);
+  // Parallel fetch: DB path + Active Worker URL simultaneously
+  const [file, workerUrl] = await Promise.all([
+    resolveStreamPathById(env, id, episodeId, server),
+    getActiveWorkerUrl(env)
+  ]);
+
   if (!file) {
     return new Response(JSON.stringify({ error: "Stream not found" }), {
       status: 404,
@@ -193,12 +227,22 @@ export async function onRequestGet(context) {
   }
 
   const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
-  const workerUrl = await getActiveWorkerUrl(env);
-
   if (!secret || !workerUrl) {
     return new Response(
       JSON.stringify({ error: "Stream config missing" }),
       { status: 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
+    );
+  }
+
+  // Short IP-bound cache so repeat taps / prefetches return in <10ms
+  const clientIp = String(request.headers.get("CF-Connecting-IP") || "anon");
+  const tokenKey = `${clientIp}|${workerUrl}|${privateB2Path}`;
+  const now = Date.now();
+  const hit = signedTokenCache.get(tokenKey);
+  if (hit && hit.exp > now) {
+    return new Response(
+      JSON.stringify({ url: hit.url, expiresAt: hit.expiresAt }),
+      { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
     );
   }
 
@@ -207,11 +251,9 @@ export async function onRequestGet(context) {
       workerUrl + "/get-token?file=" + encodeURIComponent(privateB2Path),
       {
         method: "GET",
-        cache: "no-store",
         headers: {
           "X-App-Key": secret,
-          "Origin": "https://jj-movies.pages.dev",
-          "Cache-Control": "no-store"
+          "Origin": "https://jj-movies.pages.dev"
         }
       }
     );
@@ -222,6 +264,15 @@ export async function onRequestGet(context) {
         JSON.stringify({ error: (data && data.error) || "Token generation failed" }),
         { status: workerRes.status || 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
       );
+    }
+
+    const safeExp = data.expiresAt
+      ? Math.min(now + TOKEN_CACHE_TTL_MS, Number(data.expiresAt) - 30000)
+      : now + TOKEN_CACHE_TTL_MS;
+
+    if (safeExp > now + 5000) {
+      signedTokenCache.set(tokenKey, { url: data.url, expiresAt: data.expiresAt, exp: safeExp });
+      trimMap(signedTokenCache);
     }
 
     return new Response(
