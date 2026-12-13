@@ -118,12 +118,22 @@ function extractPrivateB2Path(rawUrl) {
   return "";
 }
 
-async function resolveStreamPathById(env, id, episodeId, server) {
+function pickPartFromDualLink(rawVal, part) {
+  const parts = String(rawVal || "")
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!parts.length) return "";
+  if (part === "2") return parts[1] || "";
+  return parts[0] || "";
+}
+
+async function resolveStreamPathById(env, id, episodeId, server, part) {
   const cacheKey = `${episodeId ? "ep:" + episodeId : "mv:" + id}:${server}`;
   const now = Date.now();
   const cached = streamPathCache.get(cacheKey);
   if (cached && cached.exp > now) {
-    return cached.val;
+    return server === "1" ? pickPartFromDualLink(cached.val, part) : cached.val;
   }
 
   const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -154,7 +164,7 @@ async function resolveStreamPathById(env, id, episodeId, server) {
         const rows = await res.json();
         const row = rows && rows[0];
         if (row) {
-          found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
+          found = String(row[slot] || "").trim();
         }
       }
     } catch (_) {}
@@ -170,7 +180,7 @@ async function resolveStreamPathById(env, id, episodeId, server) {
         const rows = await res.json();
         const row = rows && rows[0];
         if (row) {
-          found = String(row[slot] || row.stream_url_1 || row.stream_url_2 || "").trim();
+          found = String(row[slot] || "").trim();
         }
       }
     } catch (_) {}
@@ -180,7 +190,7 @@ async function resolveStreamPathById(env, id, episodeId, server) {
     streamPathCache.set(cacheKey, { val: found, exp: now + STREAM_PATH_TTL_MS });
     trimMap(streamPathCache);
   }
-  return found;
+  return server === "1" ? pickPartFromDualLink(found, part) : found;
 }
 
 export async function onRequestGet(context) {
@@ -197,6 +207,7 @@ export async function onRequestGet(context) {
   const id = String(url.searchParams.get("id") || "").trim();
   const episodeId = String(url.searchParams.get("episode_id") || "").trim();
   const server = String(url.searchParams.get("server") || "1").trim();
+  const part = String(url.searchParams.get("part") || "1").trim();
 
   if (!id && !episodeId) {
     return new Response(JSON.stringify({ error: "Forbidden" }), {
@@ -207,7 +218,7 @@ export async function onRequestGet(context) {
 
   // Parallel fetch: DB path + Active Worker URL simultaneously
   const [file, workerUrl] = await Promise.all([
-    resolveStreamPathById(env, id, episodeId, server),
+    resolveStreamPathById(env, id, episodeId, server, part),
     getActiveWorkerUrl(env)
   ]);
 
@@ -266,8 +277,9 @@ export async function onRequestGet(context) {
       );
     }
 
-    const safeExp = data.expiresAt
-      ? Math.min(now + TOKEN_CACHE_TTL_MS, Number(data.expiresAt) - 30000)
+    const expiresMs = data.expiresAt ? Number(data.expiresAt) * 1000 : 0;
+    const safeExp = expiresMs
+      ? Math.min(now + TOKEN_CACHE_TTL_MS, expiresMs - 30000)
       : now + TOKEN_CACHE_TTL_MS;
 
     if (safeExp > now + 5000) {
