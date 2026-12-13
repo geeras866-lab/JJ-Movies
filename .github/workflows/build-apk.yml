@@ -57,7 +57,7 @@ jobs:
           npx cap init "JJ Movies" "com.jjmovies.app" --web-dir www
           npx cap add android
 
-      - name: 🔧 Configure Native Hybrid Bridge & Anti-Inspect Security
+      - name: 🔧 Configure Native LibVLC Bridge & Anti-Inspect Security
         env:
           VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
           VER_CODE: ${{ github.event.inputs.version_code || '2' }}
@@ -119,7 +119,6 @@ jobs:
           import android.widget.FrameLayout;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
-          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
 
@@ -157,7 +156,6 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  // Permanently disable chrome://inspect WebView debugging
                   WebView.setWebContentsDebuggingEnabled(false);
 
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -188,13 +186,18 @@ jobs:
                   wv.addJavascriptInterface(new Object() {
                       @JavascriptInterface
                       public void playVideo(String url, String title) {
+                          playVideoWithQuality(url, "", title);
+                      }
+
+                      @JavascriptInterface
+                      public void playVideoWithQuality(String hdUrl, String saverUrl, String title) {
                           runOnUiThread(() -> {
-                              String safeUrl = url != null ? url.trim() : "";
-                              boolean isHls = safeUrl.toLowerCase(Locale.US).contains(".m3u8");
-                              Class<?> targetPlayer = isHls ? ExoPlayerActivity.class : VlcPlayerActivity.class;
-                              Intent intent = new Intent(MainActivity.this, targetPlayer);
-                              intent.putExtra(ExoPlayerActivity.EXTRA_VIDEO_URL, safeUrl);
-                              intent.putExtra(ExoPlayerActivity.EXTRA_VIDEO_TITLE, title);
+                              String safeHd = hdUrl != null ? hdUrl.trim() : "";
+                              String safeSaver = saverUrl != null ? saverUrl.trim() : "";
+                              Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
                               startActivity(intent);
                           });
                       }
@@ -344,7 +347,7 @@ jobs:
           }
           EOF
 
-      - name: 🎬 Inject Media3 ExoPlayer (FFmpeg Dolby) + LibVLC + R8 Obfuscation
+      - name: 🎬 Inject Pure LibVLC + R8 Obfuscation
         run: |
           python3 - << 'PYEOF'
           import re
@@ -364,13 +367,9 @@ jobs:
           )
           deps_add = (
               '    implementation "org.videolan.android:libvlc-all:3.6.3"\n'
-              '    implementation "androidx.media3:media3-exoplayer:1.5.0"\n'
-              '    implementation "androidx.media3:media3-exoplayer-hls:1.5.0"\n'
-              '    implementation "androidx.media3:media3-ui:1.5.0"\n'
-              '    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1"\n'
               '    implementation "androidx.appcompat:appcompat:1.6.1"\n'
           )
-          if "media3-exoplayer" not in s:
+          if "libvlc-all" not in s:
               if re.search(r'dependencies\s*\{', s):
                   s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps_add, s, count=1)
               else:
@@ -380,41 +379,28 @@ jobs:
 
           cat << 'EOF' >> android/app/proguard-rules.pro
 
-          # Keep Capacitor, JavascriptInterface, LibVLC & Media3 FFmpeg Dolby Decoder
+          # Keep Capacitor, JavascriptInterface & LibVLC
           -keep class com.getcapacitor.** { *; }
           -keep class org.videolan.libvlc.** { *; }
-          -keep class androidx.media3.** { *; }
-          -keep class org.jellyfin.** { *; }
           -keepclassmembers class * {
               @android.webkit.JavascriptInterface <methods>;
           }
           -keep class com.jjmovies.app.MainActivity$* { *; }
           -dontwarn org.videolan.**
-          -dontwarn androidx.media3.**
           EOF
 
           python3 - << 'PYEOF'
           import xml.etree.ElementTree as ET
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p, encoding="utf-8").read()
-          acts = ""
           if "VlcPlayerActivity" not in s:
-              acts += """        <activity
+              acts = """        <activity
                       android:name=".VlcPlayerActivity"
                       android:exported="false"
                       android:screenOrientation="sensorLandscape"
                       android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
                       android:theme="@style/AppTheme.NoActionBar" />
           """
-          if "ExoPlayerActivity" not in s:
-              acts += """        <activity
-                      android:name=".ExoPlayerActivity"
-                      android:exported="false"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
-                      android:theme="@style/AppTheme.NoActionBar" />
-          """
-          if acts:
               s = s.replace("</application>", acts + "</application>", 1)
               ET.fromstring(s)
               open(p, "w", encoding="utf-8").write(s)
@@ -622,253 +608,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_centerInParent="true"
                           android:layout_marginStart="56dp"
-                          android:layout_marginEnd="96dp"
-                          android:ellipsize="end"
-                          android:gravity="center"
-                          android:maxLines="1"
-                          android:text="JJ Movies"
-                          android:textColor="#FFFFFF"
-                          android:textSize="16sp" />
-                  </RelativeLayout>
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_alignParentBottom="true"
-                      android:background="@drawable/bg_vlc_bottom_grad"
-                      android:orientation="vertical"
-                      android:paddingStart="24dp"
-                      android:paddingTop="24dp"
-                      android:paddingEnd="24dp"
-                      android:paddingBottom="14dp">
-
-                      <RelativeLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:paddingStart="4dp"
-                          android:paddingEnd="4dp">
-
-                          <TextView
-                              android:id="@+id/tv_current_time"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_alignParentStart="true"
-                              android:text="0:00"
-                              android:textColor="#FFFFFF"
-                              android:textSize="12sp" />
-
-                          <TextView
-                              android:id="@+id/tv_total_time"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_alignParentEnd="true"
-                              android:text="0:00"
-                              android:textColor="#E2E8F0"
-                              android:textSize="12sp" />
-                      </RelativeLayout>
-
-                      <SeekBar
-                          android:id="@+id/vlc_seekbar"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="2dp"
-                          android:layout_marginBottom="8dp"
-                          android:paddingStart="6dp"
-                          android:paddingEnd="6dp"
-                          android:progressBackgroundTint="#55FFFFFF"
-                          android:progressTint="#FF6B00"
-                          android:thumbTint="#FF6B00" />
-
-                      <RelativeLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="52dp">
-
-                          <LinearLayout
-                              android:layout_width="wrap_content"
-                              android:layout_height="match_parent"
-                              android:layout_alignParentStart="true"
-                              android:gravity="center_vertical"
-                              android:orientation="horizontal">
-
-                              <ImageButton
-                                  android:id="@+id/btn_tracks"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_tracks" />
-
-                              <ImageButton
-                                  android:id="@+id/btn_rotate"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:layout_marginStart="14dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_rotate" />
-                          </LinearLayout>
-
-                          <ImageButton
-                              android:id="@+id/btn_play_pause"
-                              android:layout_width="48dp"
-                              android:layout_height="48dp"
-                              android:layout_centerInParent="true"
-                              android:background="@drawable/bg_vlc_circle"
-                              android:padding="11dp"
-                              android:scaleType="fitCenter"
-                              android:src="@drawable/ic_vlc_pause" />
-
-                          <LinearLayout
-                              android:layout_width="wrap_content"
-                              android:layout_height="match_parent"
-                              android:layout_alignParentEnd="true"
-                              android:gravity="center_vertical"
-                              android:orientation="horizontal">
-
-                              <ImageButton
-                                  android:id="@+id/btn_aspect"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_aspect" />
-
-                              <ImageButton
-                                  android:id="@+id/btn_lock"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:layout_marginStart="14dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_lock" />
-                          </LinearLayout>
-                      </RelativeLayout>
-                  </LinearLayout>
-
-              </RelativeLayout>
-
-          </RelativeLayout>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/layout/activity_exo_player.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              xmlns:app="http://schemas.android.com/apk/res-auto"
-              android:id="@+id/vlc_root"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:background="#000000">
-
-              <androidx.media3.ui.PlayerView
-                  android:id="@+id/exo_player_view"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent"
-                  app:surface_type="surface_view"
-                  app:use_controller="false" />
-
-              <LinearLayout
-                  android:id="@+id/loading_brand_container"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_centerInParent="true"
-                  android:background="@drawable/bg_jj_hud_pill"
-                  android:gravity="center"
-                  android:orientation="vertical"
-                  android:paddingStart="22dp"
-                  android:paddingTop="14dp"
-                  android:paddingEnd="22dp"
-                  android:paddingBottom="14dp"
-                  android:visibility="visible">
-
-                  <ProgressBar
-                      android:id="@+id/vlc_loading"
-                      android:layout_width="38dp"
-                      android:layout_height="38dp"
-                      android:indeterminateTint="#FF2450" />
-
-                  <TextView
-                      android:id="@+id/tv_loading_brand"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="8dp"
-                      android:letterSpacing="0.14"
-                      android:text="JJ MOVIES"
-                      android:textColor="#FFFFFF"
-                      android:textSize="14sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:id="@+id/tv_loading_sub"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="2dp"
-                      android:text="Loading..."
-                      android:textColor="#FF6B00"
-                      android:textSize="11sp" />
-              </LinearLayout>
-
-              <TextView
-                  android:id="@+id/tv_gesture_hud"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_centerInParent="true"
-                  android:background="@drawable/bg_jj_hud_pill"
-                  android:paddingStart="20dp"
-                  android:paddingTop="10dp"
-                  android:paddingEnd="20dp"
-                  android:paddingBottom="10dp"
-                  android:textColor="#FFFFFF"
-                  android:textSize="15sp"
-                  android:textStyle="bold"
-                  android:visibility="gone" />
-
-              <ImageButton
-                  android:id="@+id/btn_unlock"
-                  android:layout_width="48dp"
-                  android:layout_height="48dp"
-                  android:layout_alignParentStart="true"
-                  android:layout_centerVertical="true"
-                  android:layout_marginStart="24dp"
-                  android:background="@drawable/bg_vlc_circle"
-                  android:padding="12dp"
-                  android:scaleType="fitCenter"
-                  android:src="@drawable/ic_vlc_lock"
-                  android:visibility="gone" />
-
-              <RelativeLayout
-                  android:id="@+id/controls_overlay"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent">
-
-                  <RelativeLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="68dp"
-                      android:layout_alignParentTop="true"
-                      android:background="@drawable/bg_vlc_top_grad"
-                      android:paddingStart="16dp"
-                      android:paddingEnd="16dp">
-
-                      <ImageButton
-                          android:id="@+id/btn_back"
-                          android:layout_width="40dp"
-                          android:layout_height="40dp"
-                          android:layout_alignParentStart="true"
-                          android:layout_centerVertical="true"
-                          android:background="?attr/selectableItemBackgroundBorderless"
-                          android:padding="8dp"
-                          android:src="@drawable/ic_vlc_back" />
-
-                      <TextView
-                          android:id="@+id/tv_video_title"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_centerInParent="true"
-                          android:layout_marginStart="56dp"
-                          android:layout_marginEnd="96dp"
+                          android:layout_marginEnd="110dp"
                           android:ellipsize="end"
                           android:gravity="center"
                           android:maxLines="1"
@@ -1018,7 +758,6 @@ jobs:
           EOF
 
           cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/app/VlcPlayerActivity.java
-          cp ExoPlayerActivity.java android/app/src/main/java/com/jjmovies/app/ExoPlayerActivity.java
 
       - name: 🔨 Build Obfuscated Release APK (R8)
         working-directory: ./android
