@@ -754,7 +754,7 @@
 
     if (!s1 && !s2) return;
 
-    // Only Server 1 present inside Android App -> direct VLC launch (Auto HD + Data Saver 480p)
+    // Only Server 1 present inside Android App -> direct VLC launch
     if (hasNativeVlcBridge() && s1 && !s2) {
       await launchServer1Vlc(s1, cleanTitle, meta);
       return;
@@ -777,7 +777,7 @@
       var btn1 = document.createElement("button");
       btn1.type = "button";
       btn1.className = "jj-server-btn active";
-      btn1.textContent = hasNativeVlcBridge() ? "⚡ Server 1 (HD / 480p)" : "⚡ Server 1 (HD)";
+      btn1.textContent = "⚡ Server 1";
       btn1.addEventListener("click", async function () {
         serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
         btn1.classList.add("active");
@@ -789,26 +789,13 @@
         }
       });
       serverContainer.appendChild(btn1);
-
-      if (!hasNativeVlcBridge() && (dualS1.saver || isOpaqueStreamRef(s1))) {
-        var btn1Saver = document.createElement("button");
-        btn1Saver.type = "button";
-        btn1Saver.className = "jj-server-btn";
-        btn1Saver.textContent = "📶 Data Saver (480p)";
-        btn1Saver.addEventListener("click", function () {
-          serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
-          btn1Saver.classList.add("active");
-          playMovieStream(dualS1.saver || s1, cleanTitle, Object.assign({}, meta || {}, { server: "1", part: "2" }));
-        });
-        serverContainer.appendChild(btn1Saver);
-      }
     }
 
     if (s2) {
       var btn2 = document.createElement("button");
       btn2.type = "button";
       btn2.className = "jj-server-btn" + (!s1 ? " active" : "");
-      btn2.textContent = "🚀 Server 2 (Filemoon)";
+      btn2.textContent = "🚀 Server 2";
       btn2.addEventListener("click", function () {
         serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
         btn2.classList.add("active");
@@ -823,8 +810,8 @@
         if (stage) {
           stage.innerHTML =
             '<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;">' +
-              '<button type="button" id="jjLaunchVlcBtn" style="background:linear-gradient(135deg,#ff2450,#ff6b00);border:none;color:#fff;font-size:15px;font-weight:800;padding:12px 24px;border-radius:10px;cursor:pointer;">▶ Play in JJ Player (HD / 480p)</button>' +
-              '<span style="color:#94a3b8;font-size:12px;">Or tap <b>Server 2 (Filemoon)</b> above</span>' +
+              '<button type="button" id="jjLaunchVlcBtn" style="background:linear-gradient(135deg,#ff2450,#ff6b00);border:none;color:#fff;font-size:15px;font-weight:800;padding:12px 24px;border-radius:10px;cursor:pointer;">▶ Play in JJ Player</button>' +
+              '<span style="color:#94a3b8;font-size:12px;">Or tap <b>Server 2</b> above</span>' +
             '</div>';
           var vBtn = document.getElementById("jjLaunchVlcBtn");
           if (vBtn) vBtn.addEventListener("click", async function () {
@@ -1317,7 +1304,7 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
-      // Prefetch first playable episode Server 1 (HD + 480p) tokens in background
+      // Prefetch first playable episode Server 1 tokens in background
       var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
       if (firstEp && firstEp.stream_url_1) {
         var dEp = splitDualLinks(firstEp.stream_url_1);
@@ -1579,7 +1566,7 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
-    // 0ms Instant Playback: Prefetch Server 1 HD + Data Saver 480p stream tokens while user views detail page
+    // 0ms Instant Playback: Prefetch Server 1 stream tokens while user views detail page
     if (!seriesMode && hasStream && movie.stream1) {
       var d1 = splitDualLinks(movie.stream1);
       prefetchStreamToken(d1.hd, { id: movie.id, server: "1", part: "1" }).catch(function () {});
