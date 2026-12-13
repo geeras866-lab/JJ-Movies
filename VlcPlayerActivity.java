@@ -33,19 +33,24 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class VlcPlayerActivity extends AppCompatActivity {
 
     public static final String EXTRA_VIDEO_URL = "video_url";
     public static final String EXTRA_SAVER_URL = "saver_url";
+    public static final String EXTRA_AUDIO_TRACKS_JSON = "audio_tracks_json";
     public static final String EXTRA_VIDEO_TITLE = "video_title";
 
     private static final String PREFS_NAME = "jj_vlc_prefs";
@@ -71,6 +76,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private static class ExternalAudioTrack {
+        final String label;
+        final String url;
+        boolean attached = false;
+        int assignedTrackId = Integer.MIN_VALUE;
+
+        ExternalAudioTrack(String label, String url) {
+            this.label = label;
+            this.url = url;
+        }
+    }
+
     private LibVLC libVLC;
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
@@ -86,8 +103,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String activePlayUrl = "";
     private String movieDisplayTitle = "JJ Movies";
     private String resumePrefsKey = "";
+
     private final List<QualityOption> qualityOptions = new ArrayList<>();
+    private final List<ExternalAudioTrack> externalAudioTracks = new ArrayList<>();
+    private final Set<Integer> trackIdsBeforeSlave = new HashSet<>();
     private int selectedQualityIndex = 0;
+    private int activeExternalAudioIndex = -1;
+    private int pendingSlaveTrackIndex = -1;
 
     private int currentSubFontSize = 16;
     private int speedIndex = 1;
@@ -206,6 +228,121 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 .replace(")", "%29");
     }
 
+    private void parseExternalAudioTracks(String jsonStr) {
+        externalAudioTracks.clear();
+        if (jsonStr == null || jsonStr.trim().isEmpty()) return;
+        try {
+            JSONArray arr = new JSONArray(jsonStr);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String url = sanitizeStreamUrl(obj.optString("url", ""));
+                if (url.isEmpty()) continue;
+                String label = obj.optString("label", "").trim();
+                if (label.isEmpty()) label = "Audio " + (i + 1);
+                externalAudioTracks.add(new ExternalAudioTrack(label, url));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void resetExternalAudioAttachmentFlags() {
+        for (ExternalAudioTrack ext : externalAudioTracks) {
+            ext.attached = false;
+            ext.assignedTrackId = Integer.MIN_VALUE;
+        }
+        pendingSlaveTrackIndex = -1;
+        trackIdsBeforeSlave.clear();
+    }
+
+    private ExternalAudioTrack findExternalByAssignedId(int trackId) {
+        if (trackId == Integer.MIN_VALUE || trackId == -1) return null;
+        for (ExternalAudioTrack ext : externalAudioTracks) {
+            if (ext.attached && ext.assignedTrackId == trackId) return ext;
+        }
+        return null;
+    }
+
+    private boolean hasTrackId(MediaPlayer.TrackDescription[] tracks, int id) {
+        if (tracks == null || id == Integer.MIN_VALUE) return false;
+        for (MediaPlayer.TrackDescription tr : tracks) {
+            if (tr != null && tr.id == id) return true;
+        }
+        return false;
+    }
+
+    private void bindNewlyAttachedExternalTrackId() {
+        if (mediaPlayer == null || pendingSlaveTrackIndex < 0 || pendingSlaveTrackIndex >= externalAudioTracks.size()) {
+            return;
+        }
+        MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
+        if (tracks == null) return;
+        ExternalAudioTrack ext = externalAudioTracks.get(pendingSlaveTrackIndex);
+        for (MediaPlayer.TrackDescription tr : tracks) {
+            if (tr == null || tr.id == -1) continue;
+            if (!trackIdsBeforeSlave.contains(tr.id)) {
+                ext.assignedTrackId = tr.id;
+                ext.attached = true;
+                if (activeExternalAudioIndex == pendingSlaveTrackIndex) {
+                    try {
+                        mediaPlayer.setAudioTrack(tr.id);
+                        mediaPlayer.setAudioDelay(0L);
+                    } catch (Exception ignored) {}
+                    lastAudioTrackId = tr.id;
+                }
+                pendingSlaveTrackIndex = -1;
+                return;
+            }
+        }
+    }
+
+    private void activateExternalAudioTrack(int extIdx, boolean showFeedback) {
+        if (mediaPlayer == null || extIdx < 0 || extIdx >= externalAudioTracks.size()) return;
+        ExternalAudioTrack ext = externalAudioTracks.get(extIdx);
+
+        activeExternalAudioIndex = extIdx;
+        userLockedAudio = true;
+        lastAudioDisabled = false;
+        lastAudioTrackName = ext.label;
+        pendingAudioRestore = false;
+
+        MediaPlayer.TrackDescription[] currentTracks = mediaPlayer.getAudioTracks();
+        if (ext.attached && hasTrackId(currentTracks, ext.assignedTrackId)) {
+            mediaPlayer.setAudioTrack(ext.assignedTrackId);
+            mediaPlayer.setAudioDelay(0L);
+            lastAudioTrackId = ext.assignedTrackId;
+            ensureMusicAudioHealthy();
+            if (showFeedback) {
+                showGestureHud("🔊 Audio: " + ext.label);
+            }
+            return;
+        }
+
+        trackIdsBeforeSlave.clear();
+        if (currentTracks != null) {
+            for (MediaPlayer.TrackDescription tr : currentTracks) {
+                if (tr != null && tr.id != -1) trackIdsBeforeSlave.add(tr.id);
+            }
+        }
+
+        pendingSlaveTrackIndex = extIdx;
+        try {
+            boolean ok = mediaPlayer.addSlave(Media.Slave.Type.Audio, Uri.parse(ext.url), true);
+            ext.attached = ok;
+            ensureMusicAudioHealthy();
+            if (showFeedback) {
+                showGestureHud("🔊 Loading " + ext.label + "...");
+            }
+            handler.postDelayed(this::bindNewlyAttachedExternalTrackId, 450);
+            handler.postDelayed(this::bindNewlyAttachedExternalTrackId, 1200);
+            handler.postDelayed(this::bindNewlyAttachedExternalTrackId, 2400);
+        } catch (Exception e) {
+            pendingSlaveTrackIndex = -1;
+            if (showFeedback) {
+                Toast.makeText(this, "Audio load failed: " + ext.label, Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private String buildResumeKey(String title) {
         String base = (title != null ? title.trim().toLowerCase(Locale.US) : "jj_movies")
                 .replaceAll("[^a-z0-9]+", "_");
@@ -285,7 +422,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             if (cur > 3000L) {
                 saveWatchPosition(cur, len);
             }
-            if (!pendingAudioRestore && !userLockedAudio) {
+            if (!pendingAudioRestore && !userLockedAudio && activeExternalAudioIndex < 0) {
                 int aTrack = mediaPlayer.getAudioTrack();
                 if (aTrack != Integer.MIN_VALUE) {
                     captureTrackSelection(mediaPlayer.getAudioTracks(), aTrack, true);
@@ -461,6 +598,12 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private String formatTrackLabel(MediaPlayer.TrackDescription tr, boolean isAudio, int fallbackNum) {
         if (tr.id == -1) return "Disable track";
+        if (isAudio) {
+            ExternalAudioTrack matchedExt = findExternalByAssignedId(tr.id);
+            if (matchedExt != null) {
+                return "🔊 " + matchedExt.label;
+            }
+        }
         String cleaned = cleanRipperTags(tr.name);
         cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
         String safeMovie = movieDisplayTitle != null ? movieDisplayTitle.trim() : "Movie";
@@ -688,40 +831,52 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private void tryRestoreAudioAndSubTracks() {
         if (mediaPlayer == null) return;
         try {
-            MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
-            if (pendingAudioRestore) {
-                if (lastAudioDisabled) {
-                    mediaPlayer.setAudioTrack(-1);
-                    pendingAudioRestore = false;
-                } else if (userLockedAudio) {
-                    MediaPlayer.TrackDescription matched = findMatchingTrack(
-                            aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
-                    if (matched != null) {
-                        if (mediaPlayer.getAudioTrack() != matched.id) {
-                            mediaPlayer.setAudioTrack(matched.id);
+            if (activeExternalAudioIndex >= 0 && activeExternalAudioIndex < externalAudioTracks.size()) {
+                ExternalAudioTrack ext = externalAudioTracks.get(activeExternalAudioIndex);
+                if (!ext.attached) {
+                    activateExternalAudioTrack(activeExternalAudioIndex, false);
+                } else if (hasTrackId(mediaPlayer.getAudioTracks(), ext.assignedTrackId)
+                        && mediaPlayer.getAudioTrack() != ext.assignedTrackId) {
+                    mediaPlayer.setAudioTrack(ext.assignedTrackId);
+                    mediaPlayer.setAudioDelay(0L);
+                }
+                pendingAudioRestore = false;
+            } else {
+                MediaPlayer.TrackDescription[] aTracks = mediaPlayer.getAudioTracks();
+                if (pendingAudioRestore) {
+                    if (lastAudioDisabled) {
+                        mediaPlayer.setAudioTrack(-1);
+                        pendingAudioRestore = false;
+                    } else if (userLockedAudio) {
+                        MediaPlayer.TrackDescription matched = findMatchingTrack(
+                                aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
+                        if (matched != null) {
+                            if (mediaPlayer.getAudioTrack() != matched.id) {
+                                mediaPlayer.setAudioTrack(matched.id);
+                            }
+                            mediaPlayer.setAudioDelay(0L);
+                            lastAudioTrackId = matched.id;
+                            pendingAudioRestore = false;
+                        }
+                    } else if (aTracks != null && aTracks.length > 0) {
+                        if (mediaPlayer.getAudioTrack() <= 0) {
+                            MediaPlayer.TrackDescription bestDolby = findBestDolbyAudioTrack(aTracks);
+                            if (bestDolby != null) {
+                                mediaPlayer.setAudioTrack(bestDolby.id);
+                            }
                         }
                         mediaPlayer.setAudioDelay(0L);
-                        lastAudioTrackId = matched.id;
                         pendingAudioRestore = false;
                     }
-                } else if (aTracks != null && aTracks.length > 0) {
-                    if (mediaPlayer.getAudioTrack() <= 0) {
-                        MediaPlayer.TrackDescription bestDolby = findBestDolbyAudioTrack(aTracks);
-                        if (bestDolby != null) {
-                            mediaPlayer.setAudioTrack(bestDolby.id);
-                        }
+                } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() <= 0 && aTracks != null) {
+                    MediaPlayer.TrackDescription matched = userLockedAudio
+                            ? findMatchingTrack(aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId)
+                            : null;
+                    if (matched == null) matched = findBestDolbyAudioTrack(aTracks);
+                    if (matched != null) {
+                        mediaPlayer.setAudioTrack(matched.id);
+                        mediaPlayer.setAudioDelay(0L);
                     }
-                    mediaPlayer.setAudioDelay(0L);
-                    pendingAudioRestore = false;
-                }
-            } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() <= 0 && aTracks != null) {
-                MediaPlayer.TrackDescription matched = userLockedAudio
-                        ? findMatchingTrack(aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId)
-                        : null;
-                if (matched == null) matched = findBestDolbyAudioTrack(aTracks);
-                if (matched != null) {
-                    mediaPlayer.setAudioTrack(matched.id);
-                    mediaPlayer.setAudioDelay(0L);
                 }
             }
 
@@ -795,7 +950,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     }
                 }
                 tryRestoreAudioAndSubTracks();
-                handler.postDelayed(this::tryRestoreAudioAndSubTracks, 250);
+                handler.postDelayed(this::tryRestoreAudioAndSubTracks, 300);
                 handler.removeCallbacks(clearPendingTrackRestoreRunnable);
                 handler.postDelayed(clearPendingTrackRestoreRunnable, 2500);
                 scheduleHideControls();
@@ -804,6 +959,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     hideBrandOverlay();
                 }
             } else if (event.type == MediaPlayer.Event.ESAdded) {
+                bindNewlyAttachedExternalTrackId();
                 tryRestoreAudioAndSubTracks();
             } else if (event.type == MediaPlayer.Event.Paused) {
                 snapshotCurrentPlaybackState();
@@ -840,6 +996,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private void playMediaFast(long resumePositionMs, int restoreAudioId, int restoreSpuId, boolean forceRecreateEngine) {
         ensureVlcEngine(forceRecreateEngine);
+        resetExternalAudioAttachmentFlags();
 
         pendingResumeMs = resumePositionMs;
         pendingAudioId = restoreAudioId;
@@ -881,6 +1038,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         String hdUrl = sanitizeStreamUrl(getIntent().getStringExtra(EXTRA_VIDEO_URL));
         String saverUrl = sanitizeStreamUrl(getIntent().getStringExtra(EXTRA_SAVER_URL));
+        String audioJson = getIntent().getStringExtra(EXTRA_AUDIO_TRACKS_JSON);
         String videoTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
 
         if (hdUrl.isEmpty() && saverUrl.isEmpty()) {
@@ -902,6 +1060,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
         selectedQualityIndex = 0;
         activePlayUrl = qualityOptions.get(0).url;
+        parseExternalAudioTracks(audioJson);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         currentSubFontSize = prefs.getInt(KEY_SUB_SIZE, 16);
@@ -1151,25 +1310,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         LinearLayout audioList = new LinearLayout(this);
         audioList.setOrientation(LinearLayout.VERTICAL);
 
-        int currentAudioId = mediaPlayer.getAudioTrack();
-        if (audioTracks != null && audioTracks.length > 0) {
-            int aNum = 1;
-            for (int i = 0; i < audioTracks.length; i++) {
-                MediaPlayer.TrackDescription tr = audioTracks[i];
-                String label = formatTrackLabel(tr, true, tr.id == -1 ? 0 : aNum++);
-                audioList.addView(buildTrackRow(label, tr.id == currentAudioId, itemPadH, itemPadV));
-            }
-        } else {
-            TextView emptyAudio = new TextView(this);
-            emptyAudio.setText("No audio tracks");
-            emptyAudio.setTextColor(Color.parseColor("#8E95A5"));
-            emptyAudio.setTextSize(13f);
-            emptyAudio.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
-            audioList.addView(emptyAudio);
-        }
-        audioScroll.addView(audioList);
-        leftCol.addView(audioScroll);
-
         View divider = new View(this);
         divider.setLayoutParams(new LinearLayout.LayoutParams(Math.round(1 * density), ViewGroup.LayoutParams.MATCH_PARENT));
         divider.setBackgroundColor(Color.parseColor("#2A2F3D"));
@@ -1241,6 +1381,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
         sizeSlider.setPadding(itemPadH, Math.round(4 * density), itemPadH, Math.round(4 * density));
         rightCol.addView(sizeSlider);
 
+        audioScroll.addView(audioList);
+        leftCol.addView(audioScroll);
+
         container.addView(leftCol);
         container.addView(divider);
         container.addView(rightCol);
@@ -1253,8 +1396,59 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 })
                 .create();
 
-        bindDismissOnSelect(audioList, audioTracks, true, dialog);
-        bindDismissOnSelect(subList, spuTracks, false, dialog);
+        int currentAudioId = mediaPlayer.getAudioTrack();
+        boolean hasAnyAudio = false;
+        if (audioTracks != null && audioTracks.length > 0) {
+            int aNum = 1;
+            for (int i = 0; i < audioTracks.length; i++) {
+                final MediaPlayer.TrackDescription tr = audioTracks[i];
+                if (findExternalByAssignedId(tr.id) != null) continue;
+                hasAnyAudio = true;
+                final String label = formatTrackLabel(tr, true, tr.id == -1 ? 0 : aNum++);
+                boolean selected = (activeExternalAudioIndex < 0) && (tr.id == currentAudioId);
+                TextView row = buildTrackRow(label, selected, itemPadH, itemPadV);
+                row.setOnClickListener(v -> {
+                    activeExternalAudioIndex = -1;
+                    pendingSlaveTrackIndex = -1;
+                    userLockedAudio = true;
+                    pendingAudioRestore = false;
+                    captureTrackSelection(audioTracks, tr.id, true);
+                    mediaPlayer.setAudioTrack(tr.id);
+                    mediaPlayer.setAudioDelay(0L);
+                    ensureMusicAudioHealthy();
+                    Toast.makeText(this, "Audio: " + label, Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                });
+                audioList.addView(row);
+            }
+        }
+
+        if (!externalAudioTracks.isEmpty()) {
+            hasAnyAudio = true;
+            for (int i = 0; i < externalAudioTracks.size(); i++) {
+                final int extIdx = i;
+                final ExternalAudioTrack ext = externalAudioTracks.get(i);
+                boolean selected = (activeExternalAudioIndex == extIdx)
+                        || (ext.attached && ext.assignedTrackId == currentAudioId);
+                TextView row = buildTrackRow("🔊 " + ext.label, selected, itemPadH, itemPadV);
+                row.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    activateExternalAudioTrack(extIdx, true);
+                });
+                audioList.addView(row);
+            }
+        }
+
+        if (!hasAnyAudio) {
+            TextView emptyAudio = new TextView(this);
+            emptyAudio.setText("No audio tracks");
+            emptyAudio.setTextColor(Color.parseColor("#8E95A5"));
+            emptyAudio.setTextSize(13f);
+            emptyAudio.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
+            audioList.addView(emptyAudio);
+        }
+
+        bindDismissOnSelect(subList, spuTracks, dialog);
 
         sizeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -1290,7 +1484,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private void bindDismissOnSelect(
             LinearLayout listView,
             MediaPlayer.TrackDescription[] tracks,
-            boolean isAudio,
             AlertDialog dialog
     ) {
         if (tracks == null) return;
@@ -1299,22 +1492,12 @@ public class VlcPlayerActivity extends AppCompatActivity {
         for (int i = 0; i < count; i++) {
             final int idx = i;
             MediaPlayer.TrackDescription tr = tracks[idx];
-            final String label = formatTrackLabel(tr, isAudio, tr.id == -1 ? 0 : num++);
+            final String label = formatTrackLabel(tr, false, tr.id == -1 ? 0 : num++);
             listView.getChildAt(i).setOnClickListener(v -> {
-                if (isAudio) {
-                    userLockedAudio = true;
-                    pendingAudioRestore = false;
-                    captureTrackSelection(tracks, tr.id, true);
-                    mediaPlayer.setAudioTrack(tr.id);
-                    mediaPlayer.setAudioDelay(0L);
-                    ensureMusicAudioHealthy();
-                    Toast.makeText(this, "Audio Locked: " + label, Toast.LENGTH_SHORT).show();
-                } else {
-                    pendingSpuRestore = false;
-                    captureTrackSelection(tracks, tr.id, false);
-                    mediaPlayer.setSpuTrack(tr.id);
-                    Toast.makeText(this, "Subtitle: " + label, Toast.LENGTH_SHORT).show();
-                }
+                pendingSpuRestore = false;
+                captureTrackSelection(tracks, tr.id, false);
+                mediaPlayer.setSpuTrack(tr.id);
+                Toast.makeText(this, "Subtitle: " + label, Toast.LENGTH_SHORT).show();
                 dialog.dismiss();
             });
         }
