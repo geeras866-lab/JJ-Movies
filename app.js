@@ -504,6 +504,7 @@
     } else {
       throw new Error("Missing stream reference");
     }
+    if (meta && meta.part) qp.set("part", String(meta.part));
 
     var res = await fetch(API_BASE + "/get-token?" + qp.toString(), {
       method: "GET",
@@ -519,6 +520,11 @@
       return normalizeStreamUrl(resolved);
     }
     return resolved;
+  }
+
+  function splitDualLinks(raw) {
+    var parts = String(raw || "").split("|").map(function (s) { return s.trim(); }).filter(Boolean);
+    return { hd: parts[0] || "", saver: parts[1] || "" };
   }
 
   function isDirectVideoFile(url) {
@@ -564,7 +570,7 @@
   function getTokenPrefetchKey(meta) {
     if (!meta) return "";
     var base = meta.episodeId ? ("ep_" + String(meta.episodeId)) : ("mv_" + String(meta.id || ""));
-    return base + "_s" + String(meta.server || "1");
+    return base + "_s" + String(meta.server || "1") + "_p" + String(meta.part || "1");
   }
 
   function prefetchStreamToken(rawUrl, meta) {
@@ -612,6 +618,32 @@
     if (hasNativeVlcBridge() && (hdUrl || saverUrl)) {
       window.AndroidVlc.playVideo(String(hdUrl || saverUrl), String(title || currentActiveMovieTitle || "JJ Movies"));
       return true;
+    }
+    return false;
+  }
+
+  async function launchServer1Vlc(s1, cleanTitle, meta) {
+    try {
+      showToast("⚡ Starting player...");
+      var dual = splitDualLinks(s1);
+      var hdPromise = dual.hd
+        ? resolvePlayableUrl(dual.hd, Object.assign({}, meta || {}, { server: "1", part: "1" })).catch(function () { return ""; })
+        : Promise.resolve("");
+      var saverPromise = (dual.saver || isOpaqueStreamRef(s1))
+        ? resolvePlayableUrl(dual.saver || s1, Object.assign({}, meta || {}, { server: "1", part: "2" })).catch(function () { return ""; })
+        : Promise.resolve("");
+
+      var results = await Promise.all([hdPromise, saverPromise]);
+      var hdUrl = results[0] || "";
+      var saverUrl = results[1] && results[1] !== hdUrl ? results[1] : "";
+
+      if (hdUrl || saverUrl) {
+        currentActiveStreamUrl = hdUrl || saverUrl;
+        launchNativeVlc(hdUrl, saverUrl, cleanTitle);
+        return true;
+      }
+    } catch (err) {
+      showToast("Stream unavailable. Try again.");
     }
     return false;
   }
@@ -722,33 +754,12 @@
 
     if (!s1 && !s2) return;
 
-    // Inside Android App: resolve HD (s1) + Data Saver 480p (s2) in parallel and open VLC directly
-    if (hasNativeVlcBridge()) {
-      try {
-        showToast("⚡ Starting player...");
-        var hdPromise = s1
-          ? resolvePlayableUrl(s1, Object.assign({}, meta || {}, { server: "1" })).catch(function () { return ""; })
-          : Promise.resolve("");
-        var saverPromise = s2
-          ? resolvePlayableUrl(s2, Object.assign({}, meta || {}, { server: "2" })).catch(function () { return ""; })
-          : Promise.resolve("");
-
-        var results = await Promise.all([hdPromise, saverPromise]);
-        var hdUrl = results[0] || "";
-        var saverUrl = results[1] || "";
-
-        if (hdUrl || saverUrl) {
-          currentActiveStreamUrl = hdUrl || saverUrl;
-          launchNativeVlc(hdUrl, saverUrl, cleanTitle);
-          return;
-        }
-      } catch (err) {
-        showToast("Stream unavailable. Try again.");
-        return;
-      }
+    // Only Server 1 present inside Android App -> direct VLC launch (Auto HD + Data Saver 480p)
+    if (hasNativeVlcBridge() && s1 && !s2) {
+      await launchServer1Vlc(s1, cleanTitle, meta);
+      return;
     }
 
-    // Web Browser fallback
     ensureInAppPlayerModal();
     var modal = document.getElementById("inAppVideoModal");
     var titleElem = document.getElementById("modalMovieTitle");
@@ -759,25 +770,74 @@
     modal.style.display = "flex";
     try { history.pushState({ jjPlayerOpen: true }, "", window.location.href); } catch (e) {}
 
-    var qualities = [];
-    if (s1) qualities.push({ name: "⚡ Auto (HD)", url: s1, serverNum: "1" });
-    if (s2) qualities.push({ name: "📶 Data Saver (480p)", url: s2, serverNum: "2" });
-
     serverContainer.innerHTML = "";
-    qualities.forEach(function (q, idx) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "jj-server-btn" + (idx === 0 ? " active" : "");
-      btn.textContent = q.name;
-      btn.addEventListener("click", function () {
-        serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
-        btn.classList.add("active");
-        playMovieStream(q.url, cleanTitle, Object.assign({}, meta || {}, { server: q.serverNum }));
-      });
-      serverContainer.appendChild(btn);
-    });
+    var dualS1 = splitDualLinks(s1);
 
-    playMovieStream(qualities[0].url, cleanTitle, Object.assign({}, meta || {}, { server: qualities[0].serverNum }));
+    if (s1) {
+      var btn1 = document.createElement("button");
+      btn1.type = "button";
+      btn1.className = "jj-server-btn active";
+      btn1.textContent = hasNativeVlcBridge() ? "⚡ Server 1 (HD / 480p)" : "⚡ Server 1 (HD)";
+      btn1.addEventListener("click", async function () {
+        serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
+        btn1.classList.add("active");
+        if (hasNativeVlcBridge()) {
+          closeInAppPlayer();
+          await launchServer1Vlc(s1, cleanTitle, meta);
+        } else {
+          playMovieStream(dualS1.hd, cleanTitle, Object.assign({}, meta || {}, { server: "1", part: "1" }));
+        }
+      });
+      serverContainer.appendChild(btn1);
+
+      if (!hasNativeVlcBridge() && (dualS1.saver || isOpaqueStreamRef(s1))) {
+        var btn1Saver = document.createElement("button");
+        btn1Saver.type = "button";
+        btn1Saver.className = "jj-server-btn";
+        btn1Saver.textContent = "📶 Data Saver (480p)";
+        btn1Saver.addEventListener("click", function () {
+          serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
+          btn1Saver.classList.add("active");
+          playMovieStream(dualS1.saver || s1, cleanTitle, Object.assign({}, meta || {}, { server: "1", part: "2" }));
+        });
+        serverContainer.appendChild(btn1Saver);
+      }
+    }
+
+    if (s2) {
+      var btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.className = "jj-server-btn" + (!s1 ? " active" : "");
+      btn2.textContent = "🚀 Server 2 (Filemoon)";
+      btn2.addEventListener("click", function () {
+        serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
+        btn2.classList.add("active");
+        playMovieStream(s2, cleanTitle, Object.assign({}, meta || {}, { server: "2" }));
+      });
+      serverContainer.appendChild(btn2);
+    }
+
+    if (s1) {
+      if (hasNativeVlcBridge()) {
+        var stage = document.getElementById("jjPlayerStage");
+        if (stage) {
+          stage.innerHTML =
+            '<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;">' +
+              '<button type="button" id="jjLaunchVlcBtn" style="background:linear-gradient(135deg,#ff2450,#ff6b00);border:none;color:#fff;font-size:15px;font-weight:800;padding:12px 24px;border-radius:10px;cursor:pointer;">▶ Play in JJ Player (HD / 480p)</button>' +
+              '<span style="color:#94a3b8;font-size:12px;">Or tap <b>Server 2 (Filemoon)</b> above</span>' +
+            '</div>';
+          var vBtn = document.getElementById("jjLaunchVlcBtn");
+          if (vBtn) vBtn.addEventListener("click", async function () {
+            closeInAppPlayer();
+            await launchServer1Vlc(s1, cleanTitle, meta);
+          });
+        }
+      } else {
+        playMovieStream(dualS1.hd, cleanTitle, Object.assign({}, meta || {}, { server: "1", part: "1" }));
+      }
+    } else if (s2) {
+      playMovieStream(s2, cleanTitle, Object.assign({}, meta || {}, { server: "2" }));
+    }
   }
 
   async function playMovieStream(rawUrl, title, meta) {
@@ -1257,11 +1317,14 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
-      // Prefetch first playable episode token(s) in background
+      // Prefetch first playable episode Server 1 (HD + 480p) tokens in background
       var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
-      if (firstEp) {
-        if (firstEp.stream_url_1) prefetchStreamToken(firstEp.stream_url_1, { id: movie.id, episodeId: firstEp.id, server: "1" }).catch(function () {});
-        if (firstEp.stream_url_2) prefetchStreamToken(firstEp.stream_url_2, { id: movie.id, episodeId: firstEp.id, server: "2" }).catch(function () {});
+      if (firstEp && firstEp.stream_url_1) {
+        var dEp = splitDualLinks(firstEp.stream_url_1);
+        prefetchStreamToken(dEp.hd, { id: movie.id, episodeId: firstEp.id, server: "1", part: "1" }).catch(function () {});
+        if (dEp.saver || isOpaqueStreamRef(firstEp.stream_url_1)) {
+          prefetchStreamToken(dEp.saver || firstEp.stream_url_1, { id: movie.id, episodeId: firstEp.id, server: "1", part: "2" }).catch(function () {});
+        }
       }
 
       function draw() {
@@ -1516,10 +1579,13 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
-    // 0ms Instant Playback: Prefetch HD + Data Saver stream tokens while user views detail page
-    if (!seriesMode && hasStream) {
-      if (movie.stream1) prefetchStreamToken(movie.stream1, { id: movie.id, server: "1" }).catch(function () {});
-      if (movie.stream2) prefetchStreamToken(movie.stream2, { id: movie.id, server: "2" }).catch(function () {});
+    // 0ms Instant Playback: Prefetch Server 1 HD + Data Saver 480p stream tokens while user views detail page
+    if (!seriesMode && hasStream && movie.stream1) {
+      var d1 = splitDualLinks(movie.stream1);
+      prefetchStreamToken(d1.hd, { id: movie.id, server: "1", part: "1" }).catch(function () {});
+      if (d1.saver || isOpaqueStreamRef(movie.stream1)) {
+        prefetchStreamToken(d1.saver || movie.stream1, { id: movie.id, server: "1", part: "2" }).catch(function () {});
+      }
     }
 
     if (seriesMode) loadEpisodes(movie);
