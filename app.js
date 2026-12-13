@@ -25,7 +25,6 @@
   var currentDetailVersionsLoaded = false;
   var activeBottomTab = "home";
   var updatesFilterType = "all";
-  var jjActiveHls = null;
   var tokenPrefetchCache = Object.create(null);
 
   window.__JJ_APP_BLOCKED = false;
@@ -37,7 +36,7 @@
   }
 
   function hasNativeVlcBridge() {
-    return Boolean(window.AndroidVlc && typeof window.AndroidVlc.playVideo === "function");
+    return Boolean(window.AndroidVlc && (typeof window.AndroidVlc.playVideoWithQuality === "function" || typeof window.AndroidVlc.playVideo === "function"));
   }
 
   function isRunningInsideApk() {
@@ -81,7 +80,6 @@
         if (vid) {
           try { vid.pause(); vid.removeAttribute("src"); vid.load(); } catch (e) {}
         }
-        destroyActiveHlsPlayer();
         if (!shield) {
           shield = document.createElement("div");
           shield.id = "jjDevShield";
@@ -487,13 +485,6 @@
     return 0;
   }
 
-  function destroyActiveHlsPlayer() {
-    if (jjActiveHls) {
-      try { jjActiveHls.stopLoad(); jjActiveHls.detachMedia(); jjActiveHls.destroy(); } catch (e) {}
-      jjActiveHls = null;
-    }
-  }
-
   // ---------- API & 0ms Background Token Prefetch ----------
   async function fetchFromApi(type, params) {
     var query = new URLSearchParams(Object.assign({ type: type }, params || {})).toString();
@@ -534,9 +525,8 @@
     if (!url) return false;
     var val = String(url).trim();
     if (/[?&]sig=/i.test(val)) return true;
-    if (/\/h\/\d+\/[a-f0-9]+\//i.test(val)) return true;
     if (/pixeldrain\.com\/api\/file\//i.test(val)) return true;
-    return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(val);
+    return /\.(mp4|mkv|webm|avi|mov|flv|m4v)(\?.*)?$/i.test(val);
   }
 
   function isOpaqueStreamRef(val) {
@@ -569,14 +559,6 @@
     if (m) return m[1] + "/e/" + m[2] + (m[3] || "");
 
     return u.replace(/streamlare\.com\/(v|d)\//i, "streamlare.com/e/");
-  }
-
-  function isVlcCompatibleStream(rawUrl) {
-    var raw = String(rawUrl || "").trim();
-    if (!raw) return false;
-    if (isOpaqueStreamRef(raw)) return true;
-    if (extractPixeldrainId(raw)) return true;
-    return isDirectVideoFile(normalizeStreamUrl(raw));
   }
 
   function getTokenPrefetchKey(meta) {
@@ -617,21 +599,21 @@
     return normalizeStreamUrl(raw);
   }
 
-  function launchNativeVlc(playableUrl, title) {
+  function launchNativeVlc(hdUrl, saverUrl, title) {
     if (window.__JJ_APP_BLOCKED) return false;
-    if (hasNativeVlcBridge() && playableUrl) {
-      window.AndroidVlc.playVideo(String(playableUrl), String(title || currentActiveMovieTitle || "JJ Movies"));
+    if (window.AndroidVlc && typeof window.AndroidVlc.playVideoWithQuality === "function") {
+      window.AndroidVlc.playVideoWithQuality(
+        String(hdUrl || ""),
+        String(saverUrl || ""),
+        String(title || currentActiveMovieTitle || "JJ Movies")
+      );
+      return true;
+    }
+    if (hasNativeVlcBridge() && (hdUrl || saverUrl)) {
+      window.AndroidVlc.playVideo(String(hdUrl || saverUrl), String(title || currentActiveMovieTitle || "JJ Movies"));
       return true;
     }
     return false;
-  }
-
-  function loadHls(cb) {
-    if (window.Hls) return cb();
-    var s = document.createElement("script");
-    s.src = "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js";
-    s.onload = cb;
-    document.head.appendChild(s);
   }
 
   // ---------- Fullscreen & Orientation ----------
@@ -738,29 +720,35 @@
     currentActiveMovieTitle = cleanTitle;
     currentActiveResumeKey = computeResumeStorageKey(meta, cleanTitle);
 
-    var servers = [];
-    if (s1) servers.push({ name: "⚡ Server 1", url: s1, serverNum: "1" });
-    if (s2) servers.push({ name: "🚀 Server 2", url: s2, serverNum: "2" });
-    if (!servers.length) return;
+    if (!s1 && !s2) return;
 
+    // Inside Android App: resolve HD (s1) + Data Saver 480p (s2) in parallel and open VLC directly
     if (hasNativeVlcBridge()) {
-      var vlcServer = servers.find(function (srv) { return isVlcCompatibleStream(srv.url); });
-      if (vlcServer) {
-        try {
-          var vlcMeta = Object.assign({}, meta || {}, { server: vlcServer.serverNum });
-          var playable = await resolvePlayableUrl(vlcServer.url, vlcMeta);
-          currentActiveStreamUrl = playable;
-          if (isDirectVideoFile(playable)) {
-            launchNativeVlc(playable, cleanTitle);
-            return;
-          }
-        } catch (err) {
-          showToast("Stream unavailable. Try again.");
+      try {
+        showToast("⚡ Starting player...");
+        var hdPromise = s1
+          ? resolvePlayableUrl(s1, Object.assign({}, meta || {}, { server: "1" })).catch(function () { return ""; })
+          : Promise.resolve("");
+        var saverPromise = s2
+          ? resolvePlayableUrl(s2, Object.assign({}, meta || {}, { server: "2" })).catch(function () { return ""; })
+          : Promise.resolve("");
+
+        var results = await Promise.all([hdPromise, saverPromise]);
+        var hdUrl = results[0] || "";
+        var saverUrl = results[1] || "";
+
+        if (hdUrl || saverUrl) {
+          currentActiveStreamUrl = hdUrl || saverUrl;
+          launchNativeVlc(hdUrl, saverUrl, cleanTitle);
           return;
         }
+      } catch (err) {
+        showToast("Stream unavailable. Try again.");
+        return;
       }
     }
 
+    // Web Browser fallback
     ensureInAppPlayerModal();
     var modal = document.getElementById("inAppVideoModal");
     var titleElem = document.getElementById("modalMovieTitle");
@@ -771,27 +759,30 @@
     modal.style.display = "flex";
     try { history.pushState({ jjPlayerOpen: true }, "", window.location.href); } catch (e) {}
 
+    var qualities = [];
+    if (s1) qualities.push({ name: "⚡ Auto (HD)", url: s1, serverNum: "1" });
+    if (s2) qualities.push({ name: "📶 Data Saver (480p)", url: s2, serverNum: "2" });
+
     serverContainer.innerHTML = "";
-    servers.forEach(function (srv, idx) {
+    qualities.forEach(function (q, idx) {
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "jj-server-btn" + (idx === 0 ? " active" : "");
-      btn.textContent = srv.name;
+      btn.textContent = q.name;
       btn.addEventListener("click", function () {
         serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
         btn.classList.add("active");
-        playMovieStream(srv.url, cleanTitle, Object.assign({}, meta || {}, { server: srv.serverNum }));
+        playMovieStream(q.url, cleanTitle, Object.assign({}, meta || {}, { server: q.serverNum }));
       });
       serverContainer.appendChild(btn);
     });
 
-    playMovieStream(servers[0].url, cleanTitle, Object.assign({}, meta || {}, { server: servers[0].serverNum }));
+    playMovieStream(qualities[0].url, cleanTitle, Object.assign({}, meta || {}, { server: qualities[0].serverNum }));
   }
 
   async function playMovieStream(rawUrl, title, meta) {
     var stage = document.getElementById("jjPlayerStage");
     if (!stage) return;
-    destroyActiveHlsPlayer();
     stage.innerHTML = '<div style="color:#cbd5e1;padding:30px;text-align:center;font-size:13px;">⚡ Loading stream...</div>';
 
     var url = "";
@@ -807,7 +798,7 @@
 
     if (hasNativeVlcBridge() && isDirectVideoFile(url)) {
       closeInAppPlayer();
-      launchNativeVlc(url, title || currentActiveMovieTitle);
+      launchNativeVlc(url, "", title || currentActiveMovieTitle);
       return;
     }
 
@@ -819,30 +810,16 @@
       video.playsInline = true;
       video.setAttribute("controlsList", "nodownload");
       video.style.cssText = "width:100%;height:100%;background:#000;object-fit:contain;";
+      video.src = url;
+
+      video.addEventListener("loadedmetadata", function () {
+        var saved = getSavedVideoResumeTime(currentActiveResumeKey);
+        if (saved > 3) try { video.currentTime = saved; } catch (e) {}
+      });
 
       video.addEventListener("timeupdate", function () {
         if (Math.floor(video.currentTime) % 4 === 0) saveVideoResumeTime(video, currentActiveResumeKey);
       });
-
-      if (/\.m3u8(\?.*)?$/i.test(url)) {
-        loadHls(function () {
-          if (window.Hls && Hls.isSupported()) {
-            var h = new Hls({ maxBufferLength: 20, maxMaxBufferLength: 30 });
-            jjActiveHls = h;
-            h.loadSource(url);
-            h.attachMedia(video);
-            h.on(Hls.Events.MANIFEST_PARSED, function () {
-              var saved = getSavedVideoResumeTime(currentActiveResumeKey);
-              if (saved > 3) try { video.currentTime = saved; } catch (e) {}
-              video.play().catch(function () {});
-            });
-          } else {
-            video.src = url;
-          }
-        });
-      } else {
-        video.src = url;
-      }
 
       stage.appendChild(video);
       video.play().catch(function () {});
@@ -866,7 +843,6 @@
       saveVideoResumeTime(vid, currentActiveResumeKey);
       try { vid.pause(); vid.src = ""; } catch (e) {}
     }
-    destroyActiveHlsPlayer();
     exitTrueFullscreen();
     var modal = document.getElementById("inAppVideoModal");
     var stage = document.getElementById("jjPlayerStage");
@@ -1281,12 +1257,11 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
-      // Prefetch first playable episode token in background
+      // Prefetch first playable episode token(s) in background
       var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
       if (firstEp) {
-        var epUrl = firstEp.stream_url_1 || firstEp.stream_url_2;
-        var epSlot = firstEp.stream_url_1 ? "1" : "2";
-        prefetchStreamToken(epUrl, { id: movie.id, episodeId: firstEp.id, server: epSlot }).catch(function () {});
+        if (firstEp.stream_url_1) prefetchStreamToken(firstEp.stream_url_1, { id: movie.id, episodeId: firstEp.id, server: "1" }).catch(function () {});
+        if (firstEp.stream_url_2) prefetchStreamToken(firstEp.stream_url_2, { id: movie.id, episodeId: firstEp.id, server: "2" }).catch(function () {});
       }
 
       function draw() {
@@ -1541,11 +1516,10 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
-    // 0ms Instant Playback: Prefetch stream token while user views detail page
+    // 0ms Instant Playback: Prefetch HD + Data Saver stream tokens while user views detail page
     if (!seriesMode && hasStream) {
-      var prefUrl = movie.stream1 || movie.stream2;
-      var prefSlot = movie.stream1 ? "1" : "2";
-      prefetchStreamToken(prefUrl, { id: movie.id, server: prefSlot }).catch(function () {});
+      if (movie.stream1) prefetchStreamToken(movie.stream1, { id: movie.id, server: "1" }).catch(function () {});
+      if (movie.stream2) prefetchStreamToken(movie.stream2, { id: movie.id, server: "2" }).catch(function () {});
     }
 
     if (seriesMode) loadEpisodes(movie);
@@ -1563,7 +1537,6 @@
         badge.style.display = "inline-block";
       }
 
-      // Re-check print quality if Telegram versions indicate Pre-DVD / CAM
       if (!printInfo.isPreDvd && currentDetailVersions.length > 0) {
         var updatedInfo = getPrintInfo(movie, currentDetailVersions);
         if (updatedInfo.isPreDvd) {
