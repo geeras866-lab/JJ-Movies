@@ -32,6 +32,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .upload-box{background:#090d18;border:1px solid #35405a;border-radius:9px;padding:14px;margin:8px 0 14px}
 .pin-label-box{background:#090d18;border:1px solid #35405a;border-radius:9px;padding:14px;margin:10px 0 16px}
 .stream-box{background:#090d18;border:1px solid #ff3867;border-radius:9px;padding:14px;margin:10px 0 16px}
+.stream-sub-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .checkline{display:flex;gap:9px;align-items:center;margin:14px 0}
 .checkline input{width:auto!important;margin:0!important}
 #suggestionsBox{background:#090d18;border:1px solid #35405a;border-radius:7px;max-height:180px;overflow-y:auto;margin-top:-8px;margin-bottom:14px;display:none}
@@ -53,7 +54,7 @@ hr{border-color:#303a50;margin:24px 0}
 .switch-label input:checked + .switch-slider { background-color: #00f0ff; box-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
 .switch-label input:checked + .switch-slider:before { transform: translateX(22px); }
 
-@media(max-width:500px){.movie-row{flex-direction:column}header{padding:15px}.panel{padding:15px}}
+@media(max-width:600px){.stream-sub-grid{grid-template-columns:1fr}.movie-row{flex-direction:column}header{padding:15px}.panel{padding:15px}}
 </style>
 </head>
 <body>
@@ -221,15 +222,23 @@ hr{border-color:#303a50;margin:24px 0}
         <label for="trailerUrl">Trailer URL</label>
         <input id="trailerUrl" type="url">
 
-        <!-- OPTIONAL IN-APP STREAMING LINKS -->
+        <!-- OPTIONAL IN-APP STREAMING LINKS (SEPARATE HD & 480p BOXES) -->
         <div class="stream-box" id="movieStreamBox">
           <h3 style="color:#ff3867; margin-bottom:6px;">▶ Watch Online - Streaming Servers & Extra Audio (Optional)</h3>
-          <p class="muted" style="margin-top:0;"><b>Server 1</b> lo okkate HD file leda <code>|</code> tho <b>HD | 480p</b> rendu B2 links ivvochu (e.g. <code>b2_1/movie_1080p.mkv | b2_1/movie_480p.mkv</code>). <b>Server 2</b> lo backup link ivvandi. <b>Extra Audio</b> lo external language tracks (<code>Telugu=b2_1/tel.m4a | Hindi=b2_1/hin.m4a</code>) add cheyochu.</p>
+          <p class="muted" style="margin-top:0;"><b>Server 1 HD</b> & <b>480p Data Saver</b> links separate boxes lo direct ga paste cheyandi. <b>Server 2</b> lo backup link ivvandi.</p>
 
-          <label for="streamUrl1">⚡ Server 1 — B2 Direct (HD | Optional 480p)</label>
-          <input id="streamUrl1" type="text" placeholder="b2_1/Movie_1080p.mkv | b2_1/Movie_480p.mkv">
+          <div class="stream-sub-grid">
+            <div>
+              <label for="streamUrl1Hd">⚡ Server 1 — HD Print (1080p / 720p)</label>
+              <input id="streamUrl1Hd" type="text" placeholder="b2_1/Movie_1080p_BluRay.mkv">
+            </div>
+            <div>
+              <label for="streamUrl1Saver">📶 Server 1 — 480p Data Saver (Optional)</label>
+              <input id="streamUrl1Saver" type="text" placeholder="b2_1/Movie_480p_BluRay.mkv">
+            </div>
+          </div>
 
-          <label for="streamUrl2">🚀 Server 2 — Backup Embed URL</label>
+          <label for="streamUrl2">🚀 Server 2 — Backup Embed URL (Optional)</label>
           <input id="streamUrl2" type="text" placeholder="https://...">
 
           <label for="extraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_Audio_Path)</label>
@@ -308,8 +317,16 @@ hr{border-color:#303a50;margin:24px 0}
         <label for="episodeTitle">Episode Title (Optional)</label>
         <input id="episodeTitle" type="text" maxlength="150" placeholder="e.g. The Beginning">
 
-        <label for="episodeStream1">⚡ Server 1 — B2 Direct (HD | Optional 480p)</label>
-        <input id="episodeStream1" type="text" placeholder="b2_1/S01E01_1080p.mkv | b2_1/S01E01_480p.mkv">
+        <div class="stream-sub-grid">
+          <div>
+            <label for="episodeStream1Hd">⚡ Server 1 — HD Print (1080p / 720p)</label>
+            <input id="episodeStream1Hd" type="text" placeholder="b2_1/S01E01_1080p.mkv">
+          </div>
+          <div>
+            <label for="episodeStream1Saver">📶 Server 1 — 480p Data Saver (Optional)</label>
+            <input id="episodeStream1Saver" type="text" placeholder="b2_1/S01E01_480p.mkv">
+          </div>
+        </div>
 
         <label for="episodeStream2">🚀 Server 2 — Backup URL (Optional)</label>
         <input id="episodeStream2" type="text" placeholder="https://...">
@@ -323,7 +340,7 @@ hr{border-color:#303a50;margin:24px 0}
 
       <hr>
       <h3>⚡ Bulk Add (many episodes at once)</h3>
-      <p class="muted">Prathi line ki okka episode: <code>episode_no | server1_filename_or_url | server2(optional)</code>. Season number paina input nundi teesukuntundi.</p>
+      <p class="muted">Prathi line ki okka episode: <code>episode_no | server1_hd | server2(optional)</code>. Season number paina input nundi teesukuntundi.</p>
       <textarea id="episodeBulkInput" placeholder="1 | b2_1/VisionQuest_S01E01.mkv | https://...&#10;2 | b2_1/VisionQuest_S01E02.mkv&#10;3 | b2_1/VisionQuest_S01E03.mkv"></textarea>
       <button type="button" id="bulkEpisodeBtn">Add All Episodes</button>
 
@@ -335,15 +352,23 @@ hr{border-color:#303a50;margin:24px 0}
     <!-- QUICK STREAM SERVER & EXTRA AUDIO MANAGER PANEL -->
     <div class="panel" style="border: 1px solid #ff3867;">
       <h2 style="color:#ff3867;">▶ Quick Online Stream & Audio Manager</h2>
-      <p class="muted"><b>Server 1</b> lo <code>HD | 480p</code> B2 links, <b>Server 2</b> lo backup link, mariyu <b>Extra Audio</b> lo kotha language audio files (<code>Telugu=b2_1/tel.m4a</code>) direct ga add/update cheyochu.</p>
+      <p class="muted">Movie select chesi direct ga <b>HD Print</b>, <b>480p Data Saver</b>, <b>Server 2</b>, mariyu <b>Extra Audio</b> separate boxes lo easy ga paste chesi save cheyandi.</p>
       <form id="quickStreamForm">
         <label for="streamMovieSelect">Select Movie *</label>
         <select id="streamMovieSelect" required><option value="">Loading movies...</option></select>
 
-        <label for="quickStream1Input">⚡ Server 1 — B2 Direct (HD | Optional 480p)</label>
-        <input id="quickStream1Input" type="text" placeholder="b2_1/Movie_1080p.mkv | b2_1/Movie_480p.mkv">
+        <div class="stream-sub-grid">
+          <div>
+            <label for="quickStream1HdInput">⚡ Server 1 — HD Print (1080p / 720p)</label>
+            <input id="quickStream1HdInput" type="text" placeholder="b2_1/Movie_1080p_BluRay.mkv">
+          </div>
+          <div>
+            <label for="quickStream1SaverInput">📶 Server 1 — 480p Data Saver (Optional)</label>
+            <input id="quickStream1SaverInput" type="text" placeholder="b2_1/Movie_480p_BluRay.mkv">
+          </div>
+        </div>
 
-        <label for="quickStream2Input">🚀 Server 2 — Backup URL</label>
+        <label for="quickStream2Input">🚀 Server 2 — Backup URL (Optional)</label>
         <input id="quickStream2Input" type="text" placeholder="https://...">
 
         <label for="quickExtraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_Audio_Path)</label>
@@ -493,7 +518,8 @@ hr{border-color:#303a50;margin:24px 0}
   var categoryMovieSelect = document.getElementById("categoryMovieSelect");
   var quickCategoryInput = document.getElementById("quickCategoryInput");
   var streamMovieSelect = document.getElementById("streamMovieSelect");
-  var quickStream1Input = document.getElementById("quickStream1Input");
+  var quickStream1HdInput = document.getElementById("quickStream1HdInput");
+  var quickStream1SaverInput = document.getElementById("quickStream1SaverInput");
   var quickStream2Input = document.getElementById("quickStream2Input");
   var quickExtraAudioInput = document.getElementById("quickExtraAudioInput");
   var managerSearchInput = document.getElementById("managerSearchInput");
@@ -558,6 +584,18 @@ hr{border-color:#303a50;margin:24px 0}
       raw = "https://" + raw;
     }
     return safeHttpUrl(raw);
+  }
+
+  function splitDualStream(raw) {
+    var parts = String(raw || "").split("|").map(function (s) { return s.trim(); }).filter(Boolean);
+    return { hd: parts[0] || "", saver: parts[1] || "" };
+  }
+
+  function combineDualStream(hdRaw, saverRaw) {
+    var hd = normalizeStreamInputUrl(hdRaw);
+    var saver = normalizeStreamInputUrl(saverRaw);
+    if (hd && saver) return hd + " | " + saver;
+    return hd || saver || "";
   }
 
   function normalizeExtraAudioInput(value) {
@@ -914,7 +952,10 @@ hr{border-color:#303a50;margin:24px 0}
       description: document.getElementById("description").value.trim() || null,
       screenshots: document.getElementById("screenshotsInput").value.trim() || null,
       trailer_url: safeHttpUrl(document.getElementById("trailerUrl").value.trim()) || null,
-      stream_url_1: normalizeStreamInputUrl(document.getElementById("streamUrl1").value) || null,
+      stream_url_1: combineDualStream(
+        document.getElementById("streamUrl1Hd").value,
+        document.getElementById("streamUrl1Saver").value
+      ) || null,
       stream_url_2: normalizeStreamInputUrl(document.getElementById("streamUrl2").value) || null,
       extra_audio: normalizeExtraAudioInput(document.getElementById("extraAudioInput").value) || null,
       is_pinned: document.getElementById("pinned").checked,
@@ -1035,17 +1076,23 @@ hr{border-color:#303a50;margin:24px 0}
     res.data.forEach(function (ep) {
       var row = makeElement("div", "version-row");
       row.appendChild(makeElement("strong", "", "S" + ep.season_number + " • Episode " + ep.episode_number + (ep.title ? " — " + ep.title : "")));
-      var infoText = "S1: " + (ep.stream_url_1 || "—");
+      var dEp = splitDualStream(ep.stream_url_1);
+      var infoText = "HD: " + (dEp.hd || "—");
+      if (dEp.saver) infoText += "\n480p: " + dEp.saver;
       if (ep.stream_url_2) infoText += "\nS2: " + ep.stream_url_2;
       if (ep.extra_audio) infoText += "\nAudio: " + ep.extra_audio;
-      row.appendChild(makeElement("p", "muted", infoText));
+      var p = makeElement("p", "muted", infoText);
+      p.style.whiteSpace = "pre-line";
+      row.appendChild(p);
       var edit = makeElement("button", "secondary", "Edit");
       edit.addEventListener("click", function () {
         editingEpisodeId = ep.id;
+        var dual = splitDualStream(ep.stream_url_1);
         document.getElementById("episodeSeason").value = ep.season_number || 1;
         document.getElementById("episodeNumber").value = ep.episode_number;
         document.getElementById("episodeTitle").value = ep.title || "";
-        document.getElementById("episodeStream1").value = ep.stream_url_1 || "";
+        document.getElementById("episodeStream1Hd").value = dual.hd;
+        document.getElementById("episodeStream1Saver").value = dual.saver;
         document.getElementById("episodeStream2").value = ep.stream_url_2 || "";
         document.getElementById("episodeExtraAudio").value = ep.extra_audio || "";
         document.getElementById("saveEpisodeBtn").textContent = "Update Episode";
@@ -1080,7 +1127,10 @@ hr{border-color:#303a50;margin:24px 0}
     e.preventDefault();
     var sid = episodeSeriesSelect.value;
     if (!sid) { showMessage("Please select a series."); return; }
-    var s1 = normalizeStreamInputUrl(document.getElementById("episodeStream1").value) || null;
+    var s1 = combineDualStream(
+      document.getElementById("episodeStream1Hd").value,
+      document.getElementById("episodeStream1Saver").value
+    ) || null;
     var s2 = normalizeStreamInputUrl(document.getElementById("episodeStream2").value) || null;
     var ea = normalizeExtraAudioInput(document.getElementById("episodeExtraAudio").value) || null;
     if (!s1 && !s2) { showMessage("Kanisam okka server link ivvandi."); return; }
@@ -1194,20 +1244,29 @@ hr{border-color:#303a50;margin:24px 0}
     }
   });
 
-  streamMovieSelect.addEventListener("change", async function() {
-    var movieId = streamMovieSelect.value;
-    if (!movieId) {
-      quickStream1Input.value = "";
+  function fillQuickStreamFields(movieObj) {
+    if (!movieObj) {
+      quickStream1HdInput.value = "";
+      quickStream1SaverInput.value = "";
       quickStream2Input.value = "";
       quickExtraAudioInput.value = "";
       return;
     }
-    var activeMovie = allMoviesCache.find(function(m) { return String(m.id) === String(movieId); });
-    if (activeMovie) {
-      quickStream1Input.value = activeMovie.stream_url_1 || "";
-      quickStream2Input.value = activeMovie.stream_url_2 || "";
-      quickExtraAudioInput.value = activeMovie.extra_audio || "";
+    var dual = splitDualStream(movieObj.stream_url_1);
+    quickStream1HdInput.value = dual.hd;
+    quickStream1SaverInput.value = dual.saver;
+    quickStream2Input.value = movieObj.stream_url_2 || "";
+    quickExtraAudioInput.value = movieObj.extra_audio || "";
+  }
+
+  streamMovieSelect.addEventListener("change", function() {
+    var movieId = streamMovieSelect.value;
+    if (!movieId) {
+      fillQuickStreamFields(null);
+      return;
     }
+    var activeMovie = allMoviesCache.find(function(m) { return String(m.id) === String(movieId); });
+    fillQuickStreamFields(activeMovie || null);
   });
 
   document.getElementById("quickStreamForm").addEventListener("submit", async function(e) {
@@ -1215,7 +1274,7 @@ hr{border-color:#303a50;margin:24px 0}
     var movieId = streamMovieSelect.value;
     if (!movieId) { showMessage("Please select a movie."); return; }
 
-    var s1 = normalizeStreamInputUrl(quickStream1Input.value) || null;
+    var s1 = combineDualStream(quickStream1HdInput.value, quickStream1SaverInput.value) || null;
     var s2 = normalizeStreamInputUrl(quickStream2Input.value) || null;
     var ea = normalizeExtraAudioInput(quickExtraAudioInput.value) || null;
 
@@ -1227,7 +1286,7 @@ hr{border-color:#303a50;margin:24px 0}
     if (res.error) {
       showMessage("Failed to update stream links: " + res.error.message);
     } else {
-      showMessage("✅ Stream & Extra Audio links updated successfully!");
+      showMessage("✅ HD, 480p, Server 2 & Audio links updated successfully!");
       loadMovies();
     }
   });
@@ -1235,9 +1294,7 @@ hr{border-color:#303a50;margin:24px 0}
   document.getElementById("clearQuickStreamBtn").addEventListener("click", async function() {
     var movieId = streamMovieSelect.value;
     if (!movieId) return;
-    quickStream1Input.value = "";
-    quickStream2Input.value = "";
-    quickExtraAudioInput.value = "";
+    fillQuickStreamFields(null);
     var res = await supabase.from("movies").update({
       stream_url_1: null,
       stream_url_2: null,
@@ -1257,13 +1314,19 @@ hr{border-color:#303a50;margin:24px 0}
       img.onerror = function() { img.style.display = 'none'; };
       managerMovieRow.appendChild(img);
     }
+    var d1 = splitDualStream(movie.stream_url_1);
+    var streamTag = (d1.hd || d1.saver || movie.stream_url_2)
+      ? ("✅ " + [d1.hd ? "HD" : "", d1.saver ? "480p" : "", movie.stream_url_2 ? "S2" : ""].filter(Boolean).join(" + "))
+      : "None";
+
     var info = makeElement("div", "movie-info");
     info.appendChild(makeElement("h3", "", movie.title + (movie.release_year ? " (" + movie.release_year + ")" : "")));
-    info.appendChild(makeElement("p", "muted", (movie.content_type === "series" ? "📺 Series" : "🎬 Movie") + " | Category: " + (movie.category || "None") + " | Stream: " + ((movie.stream_url_1 || movie.stream_url_2) ? "✅ Available" : "None") + (movie.extra_audio ? " | 🔊 Extra Audio" : "")));
+    info.appendChild(makeElement("p", "muted", (movie.content_type === "series" ? "📺 Series" : "🎬 Movie") + " | Category: " + (movie.category || "None") + " | Stream: " + streamTag + (movie.extra_audio ? " | 🔊 Extra Audio" : "")));
 
     var editBtn = makeElement("button", "secondary", "Full Edit");
     editBtn.addEventListener("click", function() {
       editingId = movie.id;
+      var dual = splitDualStream(movie.stream_url_1);
       document.getElementById("contentType").value = movie.content_type === "series" ? "series" : "movie";
       toggleStreamBox();
       document.getElementById("title").value = movie.title || "";
@@ -1272,7 +1335,8 @@ hr{border-color:#303a50;margin:24px 0}
       document.getElementById("categoryInput").value = movie.category || "";
       document.getElementById("poster").value = movie.poster_url || "";
       document.getElementById("trailerUrl").value = movie.trailer_url || "";
-      document.getElementById("streamUrl1").value = movie.stream_url_1 || "";
+      document.getElementById("streamUrl1Hd").value = dual.hd;
+      document.getElementById("streamUrl1Saver").value = dual.saver;
       document.getElementById("streamUrl2").value = movie.stream_url_2 || "";
       document.getElementById("extraAudioInput").value = movie.extra_audio || "";
       document.getElementById("description").value = movie.description || "";
@@ -1376,11 +1440,7 @@ hr{border-color:#303a50;margin:24px 0}
     }
     if (streamMovieSelect.value) {
       var sMovie = movies.find(function(m) { return String(m.id) === String(streamMovieSelect.value); });
-      if (sMovie) {
-        quickStream1Input.value = sMovie.stream_url_1 || "";
-        quickStream2Input.value = sMovie.stream_url_2 || "";
-        quickExtraAudioInput.value = sMovie.extra_audio || "";
-      }
+      fillQuickStreamFields(sMovie || null);
     }
   }
 
