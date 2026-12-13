@@ -191,12 +191,19 @@ jobs:
 
                       @JavascriptInterface
                       public void playVideoWithQuality(String hdUrl, String saverUrl, String title) {
+                          playVideoWithAudio(hdUrl, saverUrl, "[]", title);
+                      }
+
+                      @JavascriptInterface
+                      public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
                           runOnUiThread(() -> {
                               String safeHd = hdUrl != null ? hdUrl.trim() : "";
                               String safeSaver = saverUrl != null ? saverUrl.trim() : "";
+                              String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
                               Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
                               intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
                               intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
                               intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
                               startActivity(intent);
                           });
