@@ -128,6 +128,43 @@ function pickPartFromDualLink(rawVal, part) {
   return parts[0] || "";
 }
 
+function parseExtraAudioList(rawVal) {
+  return String(rawVal || "")
+    .split(/[|\n]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry, idx) => {
+      const eq = entry.indexOf("=");
+      if (eq > 0 && eq < 32 && !entry.slice(0, eq).includes("/") && !entry.slice(0, eq).includes(":")) {
+        return {
+          label: entry.slice(0, eq).trim() || `Audio ${idx + 1}`,
+          raw: entry.slice(eq + 1).trim()
+        };
+      }
+      return {
+        label: `Audio ${idx + 1}`,
+        raw: entry
+      };
+    })
+    .filter((item) => item.raw);
+}
+
+function getSbConfig(env) {
+  const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const sbKey = String(
+    env.SUPABASE_KEY || env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || ""
+  ).trim();
+  if (!sbUrl || !sbKey) return null;
+  const headers = {
+    apikey: sbKey,
+    "Content-Type": "application/json"
+  };
+  if (sbKey.startsWith("eyJ")) {
+    headers.Authorization = "Bearer " + sbKey;
+  }
+  return { sbUrl, headers };
+}
+
 async function resolveStreamPathById(env, id, episodeId, server, part) {
   const cacheKey = `${episodeId ? "ep:" + episodeId : "mv:" + id}:${server}`;
   const now = Date.now();
@@ -136,20 +173,8 @@ async function resolveStreamPathById(env, id, episodeId, server, part) {
     return server === "1" ? pickPartFromDualLink(cached.val, part) : cached.val;
   }
 
-  const sbUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const sbKey = String(
-    env.SUPABASE_KEY || env.SUPABASE_SERVICE_KEY || env.SUPABASE_ANON_KEY || ""
-  ).trim();
-
-  if (!sbUrl || !sbKey) return "";
-
-  const headers = {
-    apikey: sbKey,
-    "Content-Type": "application/json"
-  };
-  if (sbKey.startsWith("eyJ")) {
-    headers.Authorization = "Bearer " + sbKey;
-  }
+  const sb = getSbConfig(env);
+  if (!sb) return "";
 
   const slot = server === "2" ? "stream_url_2" : "stream_url_1";
   let found = "";
@@ -157,15 +182,13 @@ async function resolveStreamPathById(env, id, episodeId, server, part) {
   if (episodeId) {
     try {
       const res = await fetch(
-        `${sbUrl}/rest/v1/episodes?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(episodeId)}&limit=1`,
-        { headers }
+        `${sb.sbUrl}/rest/v1/episodes?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(episodeId)}&limit=1`,
+        { headers: sb.headers }
       );
       if (res.ok) {
         const rows = await res.json();
         const row = rows && rows[0];
-        if (row) {
-          found = String(row[slot] || "").trim();
-        }
+        if (row) found = String(row[slot] || "").trim();
       }
     } catch (_) {}
   }
@@ -173,15 +196,13 @@ async function resolveStreamPathById(env, id, episodeId, server, part) {
   if (!found && id) {
     try {
       const res = await fetch(
-        `${sbUrl}/rest/v1/movies?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(id)}&limit=1`,
-        { headers }
+        `${sb.sbUrl}/rest/v1/movies?select=stream_url_1,stream_url_2&id=eq.${encodeURIComponent(id)}&limit=1`,
+        { headers: sb.headers }
       );
       if (res.ok) {
         const rows = await res.json();
         const row = rows && rows[0];
-        if (row) {
-          found = String(row[slot] || "").trim();
-        }
+        if (row) found = String(row[slot] || "").trim();
       }
     } catch (_) {}
   }
@@ -193,68 +214,68 @@ async function resolveStreamPathById(env, id, episodeId, server, part) {
   return server === "1" ? pickPartFromDualLink(found, part) : found;
 }
 
-export async function onRequestGet(context) {
-  const { env, request } = context;
-
-  if (!isAllowedOriginOrReferer(request)) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), {
-      status: 403,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+async function resolveExtraAudioById(env, id, episodeId) {
+  const cacheKey = `${episodeId ? "ep:" + episodeId : "mv:" + id}:audio`;
+  const now = Date.now();
+  const cached = streamPathCache.get(cacheKey);
+  if (cached && cached.exp > now) {
+    return parseExtraAudioList(cached.val);
   }
 
-  const url = new URL(request.url);
-  const id = String(url.searchParams.get("id") || "").trim();
-  const episodeId = String(url.searchParams.get("episode_id") || "").trim();
-  const server = String(url.searchParams.get("server") || "1").trim();
-  const part = String(url.searchParams.get("part") || "1").trim();
+  const sb = getSbConfig(env);
+  if (!sb) return [];
 
-  if (!id && !episodeId) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), {
-      status: 403,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+  let found = "";
+  if (episodeId) {
+    try {
+      const res = await fetch(
+        `${sb.sbUrl}/rest/v1/episodes?select=extra_audio&id=eq.${encodeURIComponent(episodeId)}&limit=1`,
+        { headers: sb.headers }
+      );
+      if (res.ok) {
+        const rows = await res.json();
+        if (rows && rows[0] && rows[0].extra_audio) {
+          found = String(rows[0].extra_audio).trim();
+        }
+      }
+    } catch (_) {}
   }
 
-  // Parallel fetch: DB path + Active Worker URL simultaneously
-  const [file, workerUrl] = await Promise.all([
-    resolveStreamPathById(env, id, episodeId, server, part),
-    getActiveWorkerUrl(env)
-  ]);
-
-  if (!file) {
-    return new Response(JSON.stringify({ error: "Stream not found" }), {
-      status: 404,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+  if (!found && id) {
+    try {
+      const res = await fetch(
+        `${sb.sbUrl}/rest/v1/movies?select=extra_audio&id=eq.${encodeURIComponent(id)}&limit=1`,
+        { headers: sb.headers }
+      );
+      if (res.ok) {
+        const rows = await res.json();
+        if (rows && rows[0] && rows[0].extra_audio) {
+          found = String(rows[0].extra_audio).trim();
+        }
+      }
+    } catch (_) {}
   }
 
-  const privateB2Path = extractPrivateB2Path(file);
+  streamPathCache.set(cacheKey, { val: found, exp: now + STREAM_PATH_TTL_MS });
+  trimMap(streamPathCache);
+  return parseExtraAudioList(found);
+}
+
+async function signSingleMediaFile(rawFile, workerUrl, secret, clientIp) {
+  const privateB2Path = extractPrivateB2Path(rawFile);
   if (!privateB2Path) {
-    return new Response(JSON.stringify({ url: file, type: "external" }), {
-      status: 200,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+    return { ok: true, url: rawFile, type: "external" };
   }
 
-  const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
   if (!secret || !workerUrl) {
-    return new Response(
-      JSON.stringify({ error: "Stream config missing" }),
-      { status: 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-    );
+    return { ok: false, status: 500, error: "Stream config missing" };
   }
 
-  // Short IP-bound cache so repeat taps / prefetches return in <10ms
-  const clientIp = String(request.headers.get("CF-Connecting-IP") || "anon");
   const tokenKey = `${clientIp}|${workerUrl}|${privateB2Path}`;
   const now = Date.now();
   const hit = signedTokenCache.get(tokenKey);
   if (hit && hit.exp > now) {
-    return new Response(
-      JSON.stringify({ url: hit.url, expiresAt: hit.expiresAt }),
-      { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-    );
+    return { ok: true, url: hit.url, expiresAt: hit.expiresAt };
   }
 
   try {
@@ -271,10 +292,11 @@ export async function onRequestGet(context) {
 
     const data = await workerRes.json().catch(() => null);
     if (!workerRes.ok || !data || !data.url) {
-      return new Response(
-        JSON.stringify({ error: (data && data.error) || "Token generation failed" }),
-        { status: workerRes.status || 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-      );
+      return {
+        ok: false,
+        status: workerRes.status || 500,
+        error: (data && data.error) || "Token generation failed"
+      };
     }
 
     const expiresMs = data.expiresAt ? Number(data.expiresAt) * 1000 : 0;
@@ -287,14 +309,93 @@ export async function onRequestGet(context) {
       trimMap(signedTokenCache);
     }
 
-    return new Response(
-      JSON.stringify({ url: data.url, expiresAt: data.expiresAt }),
-      { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-    );
+    return { ok: true, url: data.url, expiresAt: data.expiresAt };
   } catch (_) {
-    return new Response(
-      JSON.stringify({ error: "Failed to reach stream worker" }),
-      { status: 502, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-    );
+    return { ok: false, status: 502, error: "Failed to reach stream worker" };
   }
+}
+
+export async function onRequestGet(context) {
+  const { env, request } = context;
+
+  if (!isAllowedOriginOrReferer(request)) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  const url = new URL(request.url);
+  const id = String(url.searchParams.get("id") || "").trim();
+  const episodeId = String(url.searchParams.get("episode_id") || "").trim();
+  const server = String(url.searchParams.get("server") || "1").trim().toLowerCase();
+  const part = String(url.searchParams.get("part") || "1").trim();
+
+  if (!id && !episodeId) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
+  const clientIp = String(request.headers.get("CF-Connecting-IP") || "anon");
+
+  // Extra Audio Tracks Resolver
+  if (server === "audio") {
+    const [audioEntries, workerUrl] = await Promise.all([
+      resolveExtraAudioById(env, id, episodeId),
+      getActiveWorkerUrl(env)
+    ]);
+
+    if (!audioEntries.length) {
+      return new Response(JSON.stringify({ tracks: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+      });
+    }
+
+    const signedList = await Promise.all(
+      audioEntries.map(async (item) => {
+        const res = await signSingleMediaFile(item.raw, workerUrl, secret, clientIp);
+        if (!res.ok || !res.url) return null;
+        return { label: item.label, url: res.url };
+      })
+    );
+
+    return new Response(JSON.stringify({ tracks: signedList.filter(Boolean) }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  // Standard Server 1 (part=1 HD, part=2 480p) & Server 2 (Filemoon)
+  const [file, workerUrl] = await Promise.all([
+    resolveStreamPathById(env, id, episodeId, server, part),
+    getActiveWorkerUrl(env)
+  ]);
+
+  if (!file) {
+    return new Response(JSON.stringify({ error: "Stream not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  const signed = await signSingleMediaFile(file, workerUrl, secret, clientIp);
+  if (!signed.ok) {
+    return new Response(JSON.stringify({ error: signed.error }), {
+      status: signed.status || 500,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  const payload = signed.type === "external"
+    ? { url: signed.url, type: "external" }
+    : { url: signed.url, expiresAt: signed.expiresAt };
+
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+  });
 }
