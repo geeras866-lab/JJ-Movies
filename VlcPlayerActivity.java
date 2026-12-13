@@ -45,6 +45,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class VlcPlayerActivity extends AppCompatActivity {
 
@@ -394,24 +396,26 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
         if (tracks == null) return;
         int validIdx = 0;
+        int fallbackNum = 1;
         for (MediaPlayer.TrackDescription tr : tracks) {
             if (tr.id == -1) continue;
+            String shortLabel = formatTrackLabel(tr, isAudio, fallbackNum);
             if (tr.id == activeId) {
-                String rawName = tr.name != null ? tr.name.trim() : "";
                 if (isAudio) {
                     lastAudioDisabled = false;
                     lastAudioTrackId = tr.id;
                     lastAudioTrackIndex = validIdx;
-                    lastAudioTrackName = rawName;
+                    lastAudioTrackName = shortLabel;
                 } else {
                     lastSpuDisabled = false;
                     lastSpuTrackId = tr.id;
                     lastSpuTrackIndex = validIdx;
-                    lastSpuTrackName = rawName;
+                    lastSpuTrackName = shortLabel;
                 }
                 return;
             }
             validIdx++;
+            fallbackNum++;
         }
     }
 
@@ -582,40 +586,67 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    private String cleanRipperTags(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        s = s.replaceAll("(?i)team\\s*movies", " ");
-        s = s.replaceAll("(?i)1\\s*tamil\\s*mv|tamil\\s*mv|tamil\\s*rockers|movie\\s*rulz|bolly\\s*4u|katmoviehd|vegamovies|uhdmovies|olamovies|filmyzilla|desiremovies|hdhub4u|mkvcinemas|ssrmovies|worldfree4u|telly|hon3y|psa|yify|rarbg|flux|ntb|cmrg|qxr|utr|tigole", " ");
-        s = s.replaceAll("(?i)(www\\.[a-z0-9.-]+|@[a-z0-9_]+|t\\.me/\\S+)", " ");
-        s = s.replaceAll("(?i)^track\\s*\\d+\\s*[-:|]?\\s*", "");
-        s = s.replaceAll("\\[\\s*\\]", "").replaceAll("\\(\\s*\\)", "");
-        s = s.replaceAll("\\s*-\\s*-\\s*", " - ");
-        s = s.replaceAll("^[\\s\\-:|]+|[\\s\\-:|]+$", "");
-        s = s.replaceAll("\\s+", " ").trim();
-        return s;
+    private String detectLanguageName(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String low = text.toLowerCase(Locale.US);
+        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) return "Telugu";
+        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) return "Tamil";
+        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) return "Hindi";
+        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) return "Malayalam";
+        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) return "Kannada";
+        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) return "English";
+        return "";
+    }
+
+    private String detectChannelBadge(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String low = text.toLowerCase(Locale.US);
+        if (low.contains("atmos")) return "Atmos";
+        if (low.contains("7.1") || low.contains("truehd") || low.contains("dts-hd")) return "7.1";
+        if (low.contains("5.1") || low.contains("dd5") || low.contains("dd+5") || low.contains("eac3") || low.contains("ac3")) return "5.1";
+        if (low.contains("2.0") || low.contains("stereo")) return "2.0";
+        return "";
     }
 
     private String formatTrackLabel(MediaPlayer.TrackDescription tr, boolean isAudio, int fallbackNum) {
-        if (tr.id == -1) return "Disable track";
+        if (tr == null || tr.id == -1) return "Disable track";
         if (isAudio) {
             ExternalAudioTrack matchedExt = findExternalByAssignedId(tr.id);
             if (matchedExt != null) {
-                return "🔊 " + matchedExt.label;
+                String ch = detectChannelBadge(tr.name + " " + matchedExt.label);
+                return ch.isEmpty() ? matchedExt.label : (matchedExt.label + " (" + ch + ")");
             }
         }
-        String cleaned = cleanRipperTags(tr.name);
-        cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
-        String safeMovie = movieDisplayTitle != null ? movieDisplayTitle.trim() : "Movie";
-        if (!safeMovie.isEmpty() && cleaned.toLowerCase(Locale.US).startsWith(safeMovie.toLowerCase(Locale.US))) {
-            cleaned = cleaned.substring(safeMovie.length()).replaceAll("^[\\s\\-:|]+", "").trim();
+
+        String raw = tr.name != null ? tr.name.trim() : "";
+        String lang = detectLanguageName(raw);
+
+        if (!isAudio) {
+            if (!lang.isEmpty()) return lang;
+            String subClean = raw.replaceAll("(?i)\\b(track\\s*\\d+|subtitle|subtitles|sub|esub|msub|forced|sdh|full)\\b", " ")
+                    .replaceAll("[\\[\\]()_-]+", " ")
+                    .replaceAll("\\s+", " ")
+                    .trim();
+            if (!subClean.isEmpty() && subClean.length() <= 24) {
+                return subClean;
+            }
+            return "Sub " + fallbackNum;
         }
-        if (cleaned.isEmpty()) {
-            return isAudio
-                    ? ("JJ - " + safeMovie + " - Dolby / Audio " + fallbackNum)
-                    : ("JJ - " + safeMovie + " - Subtitle " + fallbackNum);
+
+        // Audio track: pick a specific language mentioned in the track name if multiple languages are listed
+        String ch = detectChannelBadge(raw);
+        if (!lang.isEmpty()) {
+            return ch.isEmpty() ? lang : (lang + " (" + ch + ")");
         }
-        return "JJ - " + safeMovie + " - " + cleaned;
+
+        String shortClean = raw.replaceAll("(?i)\\b(track\\s*\\d+|audio|dubbed|bluray|720p|1080p|480p|2160p|4k|avc|hevc|x264|x265|web-?dl|webrip|dd5\\.?1|ac3|eac3|aac|192kbps|640kbps|esub|msub|2gb|1gb)\\b", " ")
+                .replaceAll("[\\[\\]()_-]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (!shortClean.isEmpty() && shortClean.length() <= 22) {
+            return ch.isEmpty() ? shortClean : (shortClean + " (" + ch + ")");
+        }
+        return ch.isEmpty() ? ("Audio " + fallbackNum) : ("Audio " + fallbackNum + " (" + ch + ")");
     }
 
     private void hideSystemUi() {
@@ -794,24 +825,26 @@ public class VlcPlayerActivity extends AppCompatActivity {
             MediaPlayer.TrackDescription[] tracks,
             String targetName,
             int targetIndex,
-            int fallbackId
+            int fallbackId,
+            boolean isAudio
     ) {
         if (tracks == null) return null;
         List<MediaPlayer.TrackDescription> valid = new ArrayList<>();
+        List<String> validLabels = new ArrayList<>();
+        int fNum = 1;
         for (MediaPlayer.TrackDescription tr : tracks) {
-            if (tr.id != -1) valid.add(tr);
+            if (tr.id != -1) {
+                valid.add(tr);
+                validLabels.add(formatTrackLabel(tr, isAudio, fNum++).toLowerCase(Locale.US));
+            }
         }
         if (valid.isEmpty()) return null;
 
         String rawTarget = targetName != null ? targetName.trim().toLowerCase(Locale.US) : "";
-        String cleanTarget = cleanRipperTags(rawTarget).toLowerCase(Locale.US);
-
         if (!rawTarget.isEmpty()) {
-            for (MediaPlayer.TrackDescription tr : valid) {
-                String trRaw = tr.name != null ? tr.name.trim().toLowerCase(Locale.US) : "";
-                String trClean = cleanRipperTags(trRaw).toLowerCase(Locale.US);
-                if (trRaw.equals(rawTarget) || (!cleanTarget.isEmpty() && trClean.equals(cleanTarget))) {
-                    return tr;
+            for (int i = 0; i < valid.size(); i++) {
+                if (validLabels.get(i).equals(rawTarget)) {
+                    return valid.get(i);
                 }
             }
         }
@@ -849,7 +882,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         pendingAudioRestore = false;
                     } else if (userLockedAudio) {
                         MediaPlayer.TrackDescription matched = findMatchingTrack(
-                                aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId);
+                                aTracks, lastAudioTrackName, lastAudioTrackIndex, pendingAudioId, true);
                         if (matched != null) {
                             if (mediaPlayer.getAudioTrack() != matched.id) {
                                 mediaPlayer.setAudioTrack(matched.id);
@@ -870,7 +903,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     }
                 } else if (!lastAudioDisabled && mediaPlayer.getAudioTrack() <= 0 && aTracks != null) {
                     MediaPlayer.TrackDescription matched = userLockedAudio
-                            ? findMatchingTrack(aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId)
+                            ? findMatchingTrack(aTracks, lastAudioTrackName, lastAudioTrackIndex, lastAudioTrackId, true)
                             : null;
                     if (matched == null) matched = findBestDolbyAudioTrack(aTracks);
                     if (matched != null) {
@@ -888,7 +921,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         || (pendingSpuId != Integer.MIN_VALUE && pendingSpuId != -1)) {
                     MediaPlayer.TrackDescription[] sTracks = mediaPlayer.getSpuTracks();
                     MediaPlayer.TrackDescription matchedSub = findMatchingTrack(
-                            sTracks, lastSpuTrackName, lastSpuTrackIndex, pendingSpuId);
+                            sTracks, lastSpuTrackName, lastSpuTrackIndex, pendingSpuId, false);
                     if (matchedSub != null) {
                         if (mediaPlayer.getSpuTrack() != matchedSub.id) {
                             mediaPlayer.setSpuTrack(matchedSub.id);
