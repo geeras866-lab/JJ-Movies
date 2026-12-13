@@ -26,6 +26,7 @@
   var activeBottomTab = "home";
   var updatesFilterType = "all";
   var tokenPrefetchCache = Object.create(null);
+  var audioPrefetchCache = Object.create(null);
 
   window.__JJ_APP_BLOCKED = false;
 
@@ -36,7 +37,12 @@
   }
 
   function hasNativeVlcBridge() {
-    return Boolean(window.AndroidVlc && (typeof window.AndroidVlc.playVideoWithQuality === "function" || typeof window.AndroidVlc.playVideo === "function"));
+    return Boolean(
+      window.AndroidVlc &&
+      (typeof window.AndroidVlc.playVideoWithAudio === "function" ||
+        typeof window.AndroidVlc.playVideoWithQuality === "function" ||
+        typeof window.AndroidVlc.playVideo === "function")
+    );
   }
 
   function isRunningInsideApk() {
@@ -274,28 +280,13 @@
     }
 
     if (tag === "CAM") {
-      return {
-        isPreDvd: true,
-        cardBadge: "CAM",
-        detailHighlight: "⚠ CAM • Theater Print",
-        genreTag: "CAM Print"
-      };
+      return { isPreDvd: true, cardBadge: "CAM", detailHighlight: "⚠ CAM • Theater Print", genreTag: "CAM Print" };
     }
     if (tag === "HDTC") {
-      return {
-        isPreDvd: true,
-        cardBadge: "HDTC",
-        detailHighlight: "⚠ HDTC • Theater Print",
-        genreTag: "HDTC Print"
-      };
+      return { isPreDvd: true, cardBadge: "HDTC", detailHighlight: "⚠ HDTC • Theater Print", genreTag: "HDTC Print" };
     }
     if (tag === "PRE-DVD") {
-      return {
-        isPreDvd: true,
-        cardBadge: "PRE-DVD",
-        detailHighlight: "⚠ PRE-DVD • Theater Print",
-        genreTag: "Pre-DVD"
-      };
+      return { isPreDvd: true, cardBadge: "PRE-DVD", detailHighlight: "⚠ PRE-DVD • Theater Print", genreTag: "Pre-DVD" };
     }
 
     return {
@@ -485,7 +476,7 @@
     return 0;
   }
 
-  // ---------- API & 0ms Background Token Prefetch ----------
+  // ---------- API & 0ms Background Token + Extra Audio Prefetch ----------
   async function fetchFromApi(type, params) {
     var query = new URLSearchParams(Object.assign({ type: type }, params || {})).toString();
     var res = await fetch(API_BASE + "/movies?" + query, { cache: "no-store" });
@@ -520,6 +511,38 @@
       return normalizeStreamUrl(resolved);
     }
     return resolved;
+  }
+
+  function fetchExtraAudioTracks(meta) {
+    if (!meta || (!meta.id && !meta.episodeId)) return Promise.resolve([]);
+    var key = meta.episodeId ? ("ep_" + String(meta.episodeId)) : ("mv_" + String(meta.id));
+    var now = Date.now();
+    if (audioPrefetchCache[key] && audioPrefetchCache[key].exp > now) {
+      return audioPrefetchCache[key].promise;
+    }
+
+    var qp = new URLSearchParams();
+    if (meta.episodeId) qp.set("episode_id", String(meta.episodeId));
+    else qp.set("id", String(meta.id));
+    qp.set("server", "audio");
+
+    var p = fetch(API_BASE + "/get-token?" + qp.toString(), {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Requested-With": "JJMovies" }
+    })
+      .then(function (res) { return res.ok ? res.json() : { tracks: [] }; })
+      .then(function (data) { return Array.isArray(data && data.tracks) ? data.tracks : []; })
+      .catch(function () {
+        if (audioPrefetchCache[key] && audioPrefetchCache[key].promise === p) {
+          delete audioPrefetchCache[key];
+        }
+        return [];
+      });
+
+    audioPrefetchCache[key] = { promise: p, exp: now + 90000 };
+    return p;
   }
 
   function splitDualLinks(raw) {
@@ -605,18 +628,21 @@
     return normalizeStreamUrl(raw);
   }
 
-  function launchNativeVlc(hdUrl, saverUrl, title) {
+  function launchNativeVlc(hdUrl, saverUrl, title, extraAudioTracks) {
     if (window.__JJ_APP_BLOCKED) return false;
+    var safeTitle = String(title || currentActiveMovieTitle || "JJ Movies");
+    var tracksJson = JSON.stringify(Array.isArray(extraAudioTracks) ? extraAudioTracks : []);
+
+    if (window.AndroidVlc && typeof window.AndroidVlc.playVideoWithAudio === "function") {
+      window.AndroidVlc.playVideoWithAudio(String(hdUrl || ""), String(saverUrl || ""), tracksJson, safeTitle);
+      return true;
+    }
     if (window.AndroidVlc && typeof window.AndroidVlc.playVideoWithQuality === "function") {
-      window.AndroidVlc.playVideoWithQuality(
-        String(hdUrl || ""),
-        String(saverUrl || ""),
-        String(title || currentActiveMovieTitle || "JJ Movies")
-      );
+      window.AndroidVlc.playVideoWithQuality(String(hdUrl || ""), String(saverUrl || ""), safeTitle);
       return true;
     }
     if (hasNativeVlcBridge() && (hdUrl || saverUrl)) {
-      window.AndroidVlc.playVideo(String(hdUrl || saverUrl), String(title || currentActiveMovieTitle || "JJ Movies"));
+      window.AndroidVlc.playVideo(String(hdUrl || saverUrl), safeTitle);
       return true;
     }
     return false;
@@ -632,14 +658,16 @@
       var saverPromise = (dual.saver || isOpaqueStreamRef(s1))
         ? resolvePlayableUrl(dual.saver || s1, Object.assign({}, meta || {}, { server: "1", part: "2" })).catch(function () { return ""; })
         : Promise.resolve("");
+      var audioPromise = fetchExtraAudioTracks(meta);
 
-      var results = await Promise.all([hdPromise, saverPromise]);
+      var results = await Promise.all([hdPromise, saverPromise, audioPromise]);
       var hdUrl = results[0] || "";
       var saverUrl = results[1] && results[1] !== hdUrl ? results[1] : "";
+      var audioTracks = Array.isArray(results[2]) ? results[2] : [];
 
       if (hdUrl || saverUrl) {
         currentActiveStreamUrl = hdUrl || saverUrl;
-        launchNativeVlc(hdUrl, saverUrl, cleanTitle);
+        launchNativeVlc(hdUrl, saverUrl, cleanTitle, audioTracks);
         return true;
       }
     } catch (err) {
@@ -844,8 +872,9 @@
     stage.innerHTML = "";
 
     if (hasNativeVlcBridge() && isDirectVideoFile(url)) {
+      var audioTracks = await fetchExtraAudioTracks(meta);
       closeInAppPlayer();
-      launchNativeVlc(url, "", title || currentActiveMovieTitle);
+      launchNativeVlc(url, "", title || currentActiveMovieTitle, audioTracks);
       return;
     }
 
@@ -1304,7 +1333,7 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
-      // Prefetch first playable episode Server 1 tokens in background
+      // Prefetch first playable episode Server 1 + extra audio tokens in background
       var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
       if (firstEp && firstEp.stream_url_1) {
         var dEp = splitDualLinks(firstEp.stream_url_1);
@@ -1312,6 +1341,7 @@
         if (dEp.saver || isOpaqueStreamRef(firstEp.stream_url_1)) {
           prefetchStreamToken(dEp.saver || firstEp.stream_url_1, { id: movie.id, episodeId: firstEp.id, server: "1", part: "2" }).catch(function () {});
         }
+        fetchExtraAudioTracks({ id: movie.id, episodeId: firstEp.id }).catch(function () {});
       }
 
       function draw() {
@@ -1566,13 +1596,14 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
-    // 0ms Instant Playback: Prefetch Server 1 stream tokens while user views detail page
+    // 0ms Instant Playback: Prefetch Server 1 + Extra Audio tokens while user views detail page
     if (!seriesMode && hasStream && movie.stream1) {
       var d1 = splitDualLinks(movie.stream1);
       prefetchStreamToken(d1.hd, { id: movie.id, server: "1", part: "1" }).catch(function () {});
       if (d1.saver || isOpaqueStreamRef(movie.stream1)) {
         prefetchStreamToken(d1.saver || movie.stream1, { id: movie.id, server: "1", part: "2" }).catch(function () {});
       }
+      fetchExtraAudioTracks({ id: movie.id }).catch(function () {});
     }
 
     if (seriesMode) loadEpisodes(movie);
