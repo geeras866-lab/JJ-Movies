@@ -588,7 +588,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String detectExplicitLanguage(String text) {
         if (text == null || text.isEmpty()) return "";
         String low = text.toLowerCase(Locale.US);
-        // Only detect when a single language is explicitly named (not a combined multi-lang dump)
         int hits = 0;
         String found = "";
         if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) { hits++; found = "Telugu"; }
@@ -598,6 +597,32 @@ public class VlcPlayerActivity extends AppCompatActivity {
         if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) { hits++; found = "Kannada"; }
         if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) { hits++; found = "English"; }
         return hits == 1 ? found : "";
+    }
+
+    private List<String> extractOrderedLanguagesFromSource() {
+        List<String> ordered = new ArrayList<>();
+        String src = (activePlayUrl + " " + movieDisplayTitle).toLowerCase(Locale.US);
+        class LangPos {
+            final int pos;
+            final String name;
+            LangPos(int pos, String name) { this.pos = pos; this.name = name; }
+        }
+        List<LangPos> found = new ArrayList<>();
+        String[][] langs = {
+            {"telugu", "Telugu"},
+            {"tamil", "Tamil"},
+            {"hindi", "Hindi"},
+            {"malayalam", "Malayalam"},
+            {"kannada", "Kannada"},
+            {"english", "English"}
+        };
+        for (String[] pair : langs) {
+            int idx = src.indexOf(pair[0]);
+            if (idx >= 0) found.add(new LangPos(idx, pair[1]));
+        }
+        found.sort((a, b) -> Integer.compare(a.pos, b.pos));
+        for (LangPos lp : found) ordered.add(lp.name);
+        return ordered;
     }
 
     private String detectChannelBadge(String text) {
@@ -624,12 +649,22 @@ public class VlcPlayerActivity extends AppCompatActivity {
         String lang = detectExplicitLanguage(raw);
 
         if (!isAudio) {
-            return lang.isEmpty() ? ("Sub " + trackNum) : lang;
+            if (!lang.isEmpty()) return lang;
+            if (trackNum == 1) return "English";
+            return "Subtitle " + trackNum;
+        }
+
+        if (lang.isEmpty() && trackNum >= 1) {
+            List<String> srcLangs = extractOrderedLanguagesFromSource();
+            if (trackNum - 1 < srcLangs.size()) {
+                lang = srcLangs.get(trackNum - 1);
+            }
         }
 
         String ch = detectChannelBadge(raw);
+        if (ch.isEmpty() && isAudio) ch = "5.1";
         String base = lang.isEmpty() ? ("Audio " + trackNum) : lang;
-        return ch.isEmpty() ? base : (base + " (" + ch + ")");
+        return base + " (" + ch + ")";
     }
 
     private void hideSystemUi() {
