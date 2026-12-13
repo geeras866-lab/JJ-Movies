@@ -45,7 +45,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class VlcPlayerActivity extends AppCompatActivity {
@@ -586,16 +585,19 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    private String detectLanguageName(String text) {
+    private String detectExplicitLanguage(String text) {
         if (text == null || text.isEmpty()) return "";
         String low = text.toLowerCase(Locale.US);
-        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) return "Telugu";
-        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) return "Tamil";
-        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) return "Hindi";
-        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) return "Malayalam";
-        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) return "Kannada";
-        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) return "English";
-        return "";
+        // Only detect when a single language is explicitly named (not a combined multi-lang dump)
+        int hits = 0;
+        String found = "";
+        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) { hits++; found = "Telugu"; }
+        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) { hits++; found = "Tamil"; }
+        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) { hits++; found = "Hindi"; }
+        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) { hits++; found = "Malayalam"; }
+        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) { hits++; found = "Kannada"; }
+        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) { hits++; found = "English"; }
+        return hits == 1 ? found : "";
     }
 
     private String detectChannelBadge(String text) {
@@ -608,7 +610,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return "";
     }
 
-    private String formatTrackLabel(MediaPlayer.TrackDescription tr, boolean isAudio, int fallbackNum) {
+    private String formatTrackLabel(MediaPlayer.TrackDescription tr, boolean isAudio, int trackNum) {
         if (tr == null || tr.id == -1) return "Disable track";
         if (isAudio) {
             ExternalAudioTrack matchedExt = findExternalByAssignedId(tr.id);
@@ -619,34 +621,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
 
         String raw = tr.name != null ? tr.name.trim() : "";
-        String lang = detectLanguageName(raw);
+        String lang = detectExplicitLanguage(raw);
 
         if (!isAudio) {
-            if (!lang.isEmpty()) return lang;
-            String subClean = raw.replaceAll("(?i)\\b(track\\s*\\d+|subtitle|subtitles|sub|esub|msub|forced|sdh|full)\\b", " ")
-                    .replaceAll("[\\[\\]()_-]+", " ")
-                    .replaceAll("\\s+", " ")
-                    .trim();
-            if (!subClean.isEmpty() && subClean.length() <= 24) {
-                return subClean;
-            }
-            return "Sub " + fallbackNum;
+            return lang.isEmpty() ? ("Sub " + trackNum) : lang;
         }
 
-        // Audio track: pick a specific language mentioned in the track name if multiple languages are listed
         String ch = detectChannelBadge(raw);
-        if (!lang.isEmpty()) {
-            return ch.isEmpty() ? lang : (lang + " (" + ch + ")");
-        }
-
-        String shortClean = raw.replaceAll("(?i)\\b(track\\s*\\d+|audio|dubbed|bluray|720p|1080p|480p|2160p|4k|avc|hevc|x264|x265|web-?dl|webrip|dd5\\.?1|ac3|eac3|aac|192kbps|640kbps|esub|msub|2gb|1gb)\\b", " ")
-                .replaceAll("[\\[\\]()_-]+", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        if (!shortClean.isEmpty() && shortClean.length() <= 22) {
-            return ch.isEmpty() ? shortClean : (shortClean + " (" + ch + ")");
-        }
-        return ch.isEmpty() ? ("Audio " + fallbackNum) : ("Audio " + fallbackNum + " (" + ch + ")");
+        String base = lang.isEmpty() ? ("Audio " + trackNum) : lang;
+        return ch.isEmpty() ? base : (base + " (" + ch + ")");
     }
 
     private void hideSystemUi() {
