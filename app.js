@@ -45,6 +45,10 @@
     );
   }
 
+  function hasNativeEmbedSniffer() {
+    return Boolean(window.AndroidVlc && typeof window.AndroidVlc.playEmbedInVlc === "function");
+  }
+
   function isRunningInsideApk() {
     var ua = navigator.userAgent || "";
     var isCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -555,7 +559,7 @@
     var val = String(url).trim();
     if (/[?&]sig=/i.test(val)) return true;
     if (/pixeldrain\.com\/api\/file\//i.test(val)) return true;
-    return /\.(mp4|mkv|webm|avi|mov|flv|m4v)(\?.*)?$/i.test(val);
+    return /\.(mp4|mkv|webm|m3u8|avi|mov|flv|m4v)(\?.*)?$/i.test(val);
   }
 
   function isOpaqueStreamRef(val) {
@@ -648,6 +652,15 @@
     return false;
   }
 
+  function launchNativeEmbedSniffer(embedUrl, title) {
+    if (window.__JJ_APP_BLOCKED || !embedUrl) return false;
+    if (hasNativeEmbedSniffer()) {
+      window.AndroidVlc.playEmbedInVlc(String(normalizeStreamUrl(embedUrl)), String(title || currentActiveMovieTitle || "JJ Movies"));
+      return true;
+    }
+    return false;
+  }
+
   async function launchServer1Vlc(s1, cleanTitle, meta) {
     try {
       showToast("⚡ Starting player...");
@@ -666,6 +679,9 @@
       var audioTracks = Array.isArray(results[2]) ? results[2] : [];
 
       if (hdUrl && !isDirectVideoFile(hdUrl)) {
+        if (launchNativeEmbedSniffer(hdUrl, cleanTitle)) {
+          return true;
+        }
         ensureInAppPlayerModal();
         var modal = document.getElementById("inAppVideoModal");
         var titleElem = document.getElementById("modalMovieTitle");
@@ -687,6 +703,23 @@
       showToast("Stream unavailable. Try again.");
     }
     return false;
+  }
+
+  async function launchServer2Direct(s2, cleanTitle, meta) {
+    try {
+      showToast("⚡ Starting Server 2...");
+      var s2Url = await resolvePlayableUrl(s2, Object.assign({}, meta || {}, { server: "2" }));
+      if (!s2Url) throw new Error("Empty URL");
+      currentActiveStreamUrl = s2Url;
+      if (isDirectVideoFile(s2Url)) {
+        var audioTracks = await fetchExtraAudioTracks(meta);
+        return launchNativeVlc(s2Url, "", cleanTitle, audioTracks);
+      }
+      return launchNativeEmbedSniffer(s2Url, cleanTitle);
+    } catch (err) {
+      showToast("Server 2 unavailable.");
+      return false;
+    }
   }
 
   // ---------- Fullscreen & Orientation ----------
@@ -795,9 +828,16 @@
 
     if (!s1 && !s2) return;
 
+    // Only Server 1 present inside APK -> direct VLC / Sniffer launch
     if (hasNativeVlcBridge() && s1 && !s2) {
       await launchServer1Vlc(s1, cleanTitle, meta);
       return;
+    }
+
+    // Only Server 2 present inside APK -> direct Sniffer / VLC launch
+    if (hasNativeVlcBridge() && !s1 && s2) {
+      var launched = await launchServer2Direct(s2, cleanTitle, meta);
+      if (launched) return;
     }
 
     ensureInAppPlayerModal();
@@ -836,10 +876,15 @@
       btn2.type = "button";
       btn2.className = "jj-server-btn" + (!s1 ? " active" : "");
       btn2.textContent = "🚀 Server 2";
-      btn2.addEventListener("click", function () {
+      btn2.addEventListener("click", async function () {
         serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
         btn2.classList.add("active");
-        playMovieStream(s2, cleanTitle, Object.assign({}, meta || {}, { server: "2" }));
+        if (hasNativeEmbedSniffer()) {
+          closeInAppPlayer();
+          await launchServer2Direct(s2, cleanTitle, meta);
+        } else {
+          playMovieStream(s2, cleanTitle, Object.assign({}, meta || {}, { server: "2" }));
+        }
       });
       serverContainer.appendChild(btn2);
     }
@@ -880,6 +925,10 @@
       return;
     }
 
+    if (!isDirectVideoFile(url)) {
+      url = normalizeStreamUrl(url);
+    }
+
     currentActiveStreamUrl = url;
     stage.innerHTML = "";
 
@@ -887,6 +936,12 @@
       var audioTracks = await fetchExtraAudioTracks(meta);
       closeInAppPlayer();
       launchNativeVlc(url, "", title || currentActiveMovieTitle, audioTracks);
+      return;
+    }
+
+    if (hasNativeEmbedSniffer() && !isDirectVideoFile(url)) {
+      closeInAppPlayer();
+      launchNativeEmbedSniffer(url, title || currentActiveMovieTitle);
       return;
     }
 
