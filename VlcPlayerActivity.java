@@ -45,6 +45,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class VlcPlayerActivity extends AppCompatActivity {
@@ -585,44 +586,52 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    private String detectExplicitLanguage(String text) {
-        if (text == null || text.isEmpty()) return "";
-        String low = text.toLowerCase(Locale.US);
-        int hits = 0;
-        String found = "";
-        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) { hits++; found = "Telugu"; }
-        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) { hits++; found = "Tamil"; }
-        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) { hits++; found = "Hindi"; }
-        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) { hits++; found = "Malayalam"; }
-        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) { hits++; found = "Kannada"; }
-        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) { hits++; found = "English"; }
-        return hits == 1 ? found : "";
+    private String matchSingleLangKeyword(String segment) {
+        if (segment == null || segment.isEmpty()) return "";
+        String low = segment.toLowerCase(Locale.US).trim();
+        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) return "Telugu";
+        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) return "Tamil";
+        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) return "Hindi";
+        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) return "Malayalam";
+        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) return "Kannada";
+        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) return "English";
+        if (low.contains("japanese") || Pattern.compile("\\b(jpn|jap)\\b").matcher(low).find()) return "Japanese";
+        if (low.contains("korean") || Pattern.compile("\\b(kor)\\b").matcher(low).find()) return "Korean";
+        return "";
     }
 
-    private List<String> extractOrderedLanguagesFromSource() {
-        List<String> ordered = new ArrayList<>();
-        String src = (activePlayUrl + " " + movieDisplayTitle).toLowerCase(Locale.US);
-        class LangPos {
-            final int pos;
-            final String name;
-            LangPos(int pos, String name) { this.pos = pos; this.name = name; }
+    private String detectTrackLanguage(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+
+        // 1. VLC appends track's real ISO language at the very end in brackets: e.g. " - [Tamil]"
+        Matcher endBracket = Pattern.compile("\\[([^\\[\\]]+)\\]\\s*$").matcher(raw);
+        if (endBracket.find()) {
+            String lang = matchSingleLangKeyword(endBracket.group(1));
+            if (!lang.isEmpty()) return lang;
         }
-        List<LangPos> found = new ArrayList<>();
+
+        // 2. Otherwise pick the LAST language mentioned in the track name (after movie title)
+        String low = raw.toLowerCase(Locale.US);
         String[][] langs = {
             {"telugu", "Telugu"},
             {"tamil", "Tamil"},
             {"hindi", "Hindi"},
             {"malayalam", "Malayalam"},
             {"kannada", "Kannada"},
-            {"english", "English"}
+            {"english", "English"},
+            {"japanese", "Japanese"},
+            {"korean", "Korean"}
         };
+        int bestPos = -1;
+        String bestLang = "";
         for (String[] pair : langs) {
-            int idx = src.indexOf(pair[0]);
-            if (idx >= 0) found.add(new LangPos(idx, pair[1]));
+            int pos = low.lastIndexOf(pair[0]);
+            if (pos > bestPos) {
+                bestPos = pos;
+                bestLang = pair[1];
+            }
         }
-        found.sort((a, b) -> Integer.compare(a.pos, b.pos));
-        for (LangPos lp : found) ordered.add(lp.name);
-        return ordered;
+        return bestLang;
     }
 
     private String detectChannelBadge(String text) {
@@ -646,25 +655,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
 
         String raw = tr.name != null ? tr.name.trim() : "";
-        String lang = detectExplicitLanguage(raw);
+        String lang = detectTrackLanguage(raw);
 
         if (!isAudio) {
             if (!lang.isEmpty()) return lang;
-            if (trackNum == 1) return "English";
-            return "Subtitle " + trackNum;
-        }
-
-        if (lang.isEmpty() && trackNum >= 1) {
-            List<String> srcLangs = extractOrderedLanguagesFromSource();
-            if (trackNum - 1 < srcLangs.size()) {
-                lang = srcLangs.get(trackNum - 1);
-            }
+            return trackNum == 1 ? "English" : ("Subtitle " + trackNum);
         }
 
         String ch = detectChannelBadge(raw);
-        if (ch.isEmpty() && isAudio) ch = "5.1";
         String base = lang.isEmpty() ? ("Audio " + trackNum) : lang;
-        return base + " (" + ch + ")";
+        return ch.isEmpty() ? base : (base + " (" + ch + ")");
     }
 
     private void hideSystemUi() {
