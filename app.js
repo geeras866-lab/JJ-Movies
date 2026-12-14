@@ -665,6 +665,19 @@
       var saverUrl = results[1] && results[1] !== hdUrl ? results[1] : "";
       var audioTracks = Array.isArray(results[2]) ? results[2] : [];
 
+      if (hdUrl && !isDirectVideoFile(hdUrl)) {
+        ensureInAppPlayerModal();
+        var modal = document.getElementById("inAppVideoModal");
+        var titleElem = document.getElementById("modalMovieTitle");
+        var serverContainer = document.getElementById("serverSwitchContainer");
+        if (titleElem) titleElem.textContent = cleanTitle;
+        if (serverContainer) serverContainer.innerHTML = "";
+        if (modal) modal.style.display = "flex";
+        try { history.pushState({ jjPlayerOpen: true }, "", window.location.href); } catch (e) {}
+        playMovieStream(hdUrl, cleanTitle, Object.assign({}, meta || {}, { server: "1", part: "1" }));
+        return true;
+      }
+
       if (hdUrl || saverUrl) {
         currentActiveStreamUrl = hdUrl || saverUrl;
         launchNativeVlc(hdUrl, saverUrl, cleanTitle, audioTracks);
@@ -782,7 +795,6 @@
 
     if (!s1 && !s2) return;
 
-    // Only Server 1 present inside Android App -> direct VLC launch
     if (hasNativeVlcBridge() && s1 && !s2) {
       await launchServer1Vlc(s1, cleanTitle, meta);
       return;
@@ -906,7 +918,7 @@
       iframe.allowFullscreen = true;
       iframe.setAttribute("webkitallowfullscreen", "true");
       iframe.setAttribute("mozallowfullscreen", "true");
-      iframe.setAttribute("referrerpolicy", "no-referrer");
+      iframe.setAttribute("referrerpolicy", "origin");
       iframe.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock");
       iframe.style.cssText = "width:100%;height:100%;border:0;";
       stage.appendChild(iframe);
@@ -1333,7 +1345,6 @@
       seasons.sort(function (a, b) { return a - b; });
       var activeSeason = seasons[0];
 
-      // Prefetch first playable episode Server 1 + extra audio tokens in background
       var firstEp = eps.find(function (e) { return Boolean(e.stream_url_1 || e.stream_url_2); });
       if (firstEp && firstEp.stream_url_1) {
         var dEp = splitDualLinks(firstEp.stream_url_1);
@@ -1596,7 +1607,6 @@
       try { history.pushState({ jjModalOpen: true }, "", window.location.href); } catch (e) {}
     }
 
-    // 0ms Instant Playback: Prefetch Server 1 + Extra Audio tokens while user views detail page
     if (!seriesMode && hasStream && movie.stream1) {
       var d1 = splitDualLinks(movie.stream1);
       prefetchStreamToken(d1.hd, { id: movie.id, server: "1", part: "1" }).catch(function () {});
@@ -1608,7 +1618,6 @@
 
     if (seriesMode) loadEpisodes(movie);
 
-    // Fetch Telegram download versions in background
     try {
       var versions = await fetchFromApi("versions", { movie_id: movieId });
       if (String(currentDetailMovieId) !== String(movieId)) return;
