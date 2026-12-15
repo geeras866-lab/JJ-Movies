@@ -886,10 +886,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Left-to-Right Track Language Detection ----------
-    private String detectTrackLanguage(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        String low = raw.toLowerCase(Locale.US)
+    // ---------- Smart Track Language Detection (Ignores [Hin + Mal + Kan] Group Tags) ----------
+    private String matchLanguageKeyword(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String clean = text.toLowerCase(Locale.US)
                 .replace('_', ' ')
                 .replace('.', ' ')
                 .replace('-', ' ');
@@ -906,13 +906,37 @@ public class VlcPlayerActivity extends AppCompatActivity {
         int earliestPos = Integer.MAX_VALUE;
         String bestLang = "";
         for (String[] pair : patterns) {
-            Matcher m = Pattern.compile(pair[0]).matcher(low);
+            Matcher m = Pattern.compile(pair[0]).matcher(clean);
             if (m.find() && m.start() < earliestPos) {
                 earliestPos = m.start();
                 bestLang = pair[1];
             }
         }
         return bestLang;
+    }
+
+    private String detectTrackLanguage(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+
+        // 1. Explicit "Language: Malayalam" field from JJ Audio Files bot
+        Matcher explicitLang = Pattern.compile("language\\s*[:=-]\\s*([a-zA-Z]+)", Pattern.CASE_INSENSITIVE).matcher(raw);
+        if (explicitLang.find()) {
+            String lang = matchLanguageKeyword(explicitLang.group(1));
+            if (!lang.isEmpty()) return lang;
+        }
+
+        // 2. Trailing single-language bracket e.g. "... [Malayalam]" or "Track 2 - [Kannada]"
+        Matcher endBracket = Pattern.compile("\\[([^\\[\\]+&,/]+)\\]\\s*$").matcher(raw);
+        if (endBracket.find()) {
+            String lang = matchLanguageKeyword(endBracket.group(1));
+            if (!lang.isEmpty()) return lang;
+        }
+
+        // 3. Strip multi-language pack tags like "[Hin + Mal + Kan]" before scanning
+        String stripped = raw
+                .replaceAll("\\[[^\\[\\]]*[+&/,][^\\[\\]]*\\]", " ")
+                .replaceAll("\\([^()]*[+&/,][^()]*\\)", " ");
+        return matchLanguageKeyword(stripped);
     }
 
     private String detectChannelBadge(String text) {
