@@ -133,6 +133,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private final List<QualityOption> qualityOptions = new ArrayList<>();
     private final List<String> resolvedAudioMediaLines = new ArrayList<>();
     private final List<ExternalAudioTrack> externalAudioTracks = new ArrayList<>();
+    private final List<String> overrideAudioLabels = new ArrayList<>();
     private final Set<Integer> trackIdsBeforeSlave = new HashSet<>();
 
     private int selectedQualityIndex = 0;
@@ -308,9 +309,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- External Audio Slave Helpers ----------
+    // ---------- External Audio Slave & Label Override Helpers ----------
     private void parseExternalAudioTracks(String jsonStr) {
         externalAudioTracks.clear();
+        overrideAudioLabels.clear();
         activeExternalAudioIndex = -1;
         pendingSlaveTrackIndex = -1;
         if (jsonStr == null || jsonStr.trim().isEmpty()) return;
@@ -319,6 +321,19 @@ public class VlcPlayerActivity extends AppCompatActivity {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.optJSONObject(i);
                 if (obj == null) continue;
+
+                // Zero Re-upload MKV Track Label Overrides
+                if ("labels".equalsIgnoreCase(obj.optString("type", "")) || obj.has("labels")) {
+                    JSONArray lblArr = obj.optJSONArray("labels");
+                    if (lblArr != null) {
+                        for (int j = 0; j < lblArr.length(); j++) {
+                            String lbl = lblArr.optString(j, "").trim();
+                            if (!lbl.isEmpty()) overrideAudioLabels.add(lbl);
+                        }
+                    }
+                    continue;
+                }
+
                 String url = normalizeStreamTarget(obj.optString("url", ""));
                 if (url.isEmpty()) continue;
 
@@ -343,7 +358,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 } else if (!detectedLang.isEmpty()) {
                     finalLabel = detectedCh.isEmpty() ? detectedLang : (detectedLang + " (" + detectedCh + ")");
                 } else {
-                    finalLabel = "Audio " + (i + 1);
+                    finalLabel = "Audio " + (externalAudioTracks.size() + 1);
                 }
 
                 externalAudioTracks.add(new ExternalAudioTrack(finalLabel, url));
@@ -886,7 +901,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Smart Track Language Detection (Ignores [Hin + Mal + Kan] Group Tags) ----------
+    // ---------- Smart Track Language Detection + Zero Re-upload Override ----------
     private String matchLanguageKeyword(String text) {
         if (text == null || text.isEmpty()) return "";
         String clean = text.toLowerCase(Locale.US)
@@ -918,21 +933,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String detectTrackLanguage(String raw) {
         if (raw == null || raw.isEmpty()) return "";
 
-        // 1. Explicit "Language: Malayalam" field from JJ Audio Files bot
         Matcher explicitLang = Pattern.compile("language\\s*[:=-]\\s*([a-zA-Z]+)", Pattern.CASE_INSENSITIVE).matcher(raw);
         if (explicitLang.find()) {
             String lang = matchLanguageKeyword(explicitLang.group(1));
             if (!lang.isEmpty()) return lang;
         }
 
-        // 2. Trailing single-language bracket e.g. "... [Malayalam]" or "Track 2 - [Kannada]"
         Matcher endBracket = Pattern.compile("\\[([^\\[\\]+&,/]+)\\]\\s*$").matcher(raw);
         if (endBracket.find()) {
             String lang = matchLanguageKeyword(endBracket.group(1));
             if (!lang.isEmpty()) return lang;
         }
 
-        // 3. Strip multi-language pack tags like "[Hin + Mal + Kan]" before scanning
         String stripped = raw
                 .replaceAll("\\[[^\\[\\]]*[+&/,][^\\[\\]]*\\]", " ")
                 .replaceAll("\\([^()]*[+&/,][^()]*\\)", " ");
@@ -960,7 +972,21 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         : (matchedExt.label + " (" + ch + ")");
             }
         }
+
         String raw = tr.name != null ? tr.name.trim() : "";
+
+        // Apply Admin Panel LABELS=... override first (ignores wrong MKV metadata)
+        if (isAudio && fallbackNum >= 1 && fallbackNum <= overrideAudioLabels.size()) {
+            String custom = overrideAudioLabels.get(fallbackNum - 1);
+            if (custom != null && !custom.isEmpty() && !"-".equals(custom)) {
+                String ch = detectChannelBadge(raw);
+                if (ch.isEmpty() || custom.contains("(")) {
+                    return custom;
+                }
+                return custom + " (" + ch + ")";
+            }
+        }
+
         String lang = detectTrackLanguage(raw);
         if (!isAudio) {
             return !lang.isEmpty() ? lang : (fallbackNum == 1 ? "English" : ("Subtitle " + fallbackNum));
