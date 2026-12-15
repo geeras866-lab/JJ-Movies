@@ -171,7 +171,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean pendingAudioRestore = false;
     private boolean pendingSpuRestore = false;
 
-    // Gesture states: 0=none, 1=brightness, 2=volume, 3=horizontal seek
     private float touchStartX = 0f;
     private float touchStartY = 0f;
     private int gestureMode = 0;
@@ -262,6 +261,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return pathPart + queryPart;
     }
 
+    private String firstNonEmpty(String... values) {
+        if (values == null) return "";
+        for (String v : values) {
+            if (v != null && !v.trim().isEmpty() && !"null".equalsIgnoreCase(v.trim())) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
     private String buildResumeKey(String title) {
         String base = (title != null ? title.trim().toLowerCase(Locale.US) : "jj_movies")
                 .replaceAll("[^a-z0-9]+", "_");
@@ -312,9 +321,32 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (obj == null) continue;
                 String url = normalizeStreamTarget(obj.optString("url", ""));
                 if (url.isEmpty()) continue;
-                String label = obj.optString("label", "").trim();
-                if (label.isEmpty()) label = "Audio " + (i + 1);
-                externalAudioTracks.add(new ExternalAudioTrack(label, url));
+
+                String rawLabel = firstNonEmpty(
+                    obj.optString("label", ""),
+                    obj.optString("language", ""),
+                    obj.optString("audio_language", ""),
+                    obj.optString("lang", ""),
+                    obj.optString("name", ""),
+                    obj.optString("title", "")
+                );
+
+                String detectedLang = detectTrackLanguage(!rawLabel.isEmpty() ? rawLabel : url);
+                String detectedCh = detectChannelBadge(rawLabel + " " + url);
+
+                String finalLabel;
+                if (!rawLabel.isEmpty()) {
+                    String base = !detectedLang.isEmpty() ? detectedLang : rawLabel;
+                    finalLabel = (!detectedCh.isEmpty() && !base.toLowerCase(Locale.US).contains(detectedCh.toLowerCase(Locale.US)))
+                            ? (base + " (" + detectedCh + ")")
+                            : base;
+                } else if (!detectedLang.isEmpty()) {
+                    finalLabel = detectedCh.isEmpty() ? detectedLang : (detectedLang + " (" + detectedCh + ")");
+                } else {
+                    finalLabel = "Audio " + (i + 1);
+                }
+
+                externalAudioTracks.add(new ExternalAudioTrack(finalLabel, url));
             }
         } catch (Exception ignored) {}
     }
@@ -404,7 +436,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Safe Seek (Prevents External Audio Desync / Silent Fast-Forward) ----------
+    // ---------- Safe Seek ----------
     private void safeSeekTo(long targetMs) {
         if (mediaPlayer == null) return;
         long total = mediaPlayer.getLength();
@@ -854,40 +886,29 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Clean Track Labels (e.g. Telugu (5.1), English) ----------
-    private String matchSingleLangKeyword(String segment) {
-        if (segment == null || segment.isEmpty()) return "";
-        String low = segment.toLowerCase(Locale.US).trim();
-        if (low.contains("telugu") || Pattern.compile("\\b(tel)\\b").matcher(low).find()) return "Telugu";
-        if (low.contains("tamil") || Pattern.compile("\\b(tam)\\b").matcher(low).find()) return "Tamil";
-        if (low.contains("hindi") || Pattern.compile("\\b(hin)\\b").matcher(low).find()) return "Hindi";
-        if (low.contains("malayalam") || Pattern.compile("\\b(mal)\\b").matcher(low).find()) return "Malayalam";
-        if (low.contains("kannada") || Pattern.compile("\\b(kan)\\b").matcher(low).find()) return "Kannada";
-        if (low.contains("english") || Pattern.compile("\\b(eng)\\b").matcher(low).find()) return "English";
-        if (low.contains("japanese") || Pattern.compile("\\b(jpn|jap)\\b").matcher(low).find()) return "Japanese";
-        if (low.contains("korean") || Pattern.compile("\\b(kor)\\b").matcher(low).find()) return "Korean";
-        return "";
-    }
-
+    // ---------- Left-to-Right Track Language Detection ----------
     private String detectTrackLanguage(String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        Matcher endBracket = Pattern.compile("\\[([^\\[\\]]+)\\]\\s*$").matcher(raw);
-        if (endBracket.find()) {
-            String lang = matchSingleLangKeyword(endBracket.group(1));
-            if (!lang.isEmpty()) return lang;
-        }
-        String low = raw.toLowerCase(Locale.US);
-        String[][] langs = {
-            {"telugu", "Telugu"}, {"tamil", "Tamil"}, {"hindi", "Hindi"},
-            {"malayalam", "Malayalam"}, {"kannada", "Kannada"}, {"english", "English"},
-            {"japanese", "Japanese"}, {"korean", "Korean"}
+        String low = raw.toLowerCase(Locale.US)
+                .replace('_', ' ')
+                .replace('.', ' ')
+                .replace('-', ' ');
+        String[][] patterns = {
+            {"\\b(telugu|tel)\\b", "Telugu"},
+            {"\\b(tamil|tam)\\b", "Tamil"},
+            {"\\b(hindi|hin)\\b", "Hindi"},
+            {"\\b(malayalam|mal)\\b", "Malayalam"},
+            {"\\b(kannada|kan)\\b", "Kannada"},
+            {"\\b(english|eng)\\b", "English"},
+            {"\\b(japanese|jpn|jap)\\b", "Japanese"},
+            {"\\b(korean|kor)\\b", "Korean"}
         };
-        int bestPos = -1;
+        int earliestPos = Integer.MAX_VALUE;
         String bestLang = "";
-        for (String[] pair : langs) {
-            int pos = low.lastIndexOf(pair[0]);
-            if (pos > bestPos) {
-                bestPos = pos;
+        for (String[] pair : patterns) {
+            Matcher m = Pattern.compile(pair[0]).matcher(low);
+            if (m.find() && m.start() < earliestPos) {
+                earliestPos = m.start();
                 bestLang = pair[1];
             }
         }
@@ -897,7 +918,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String detectChannelBadge(String text) {
         if (text == null || text.isEmpty()) return "";
         String low = text.toLowerCase(Locale.US);
-        if (low.contains("atmos")) return "Atmos";
+        if (low.contains("atmos") || low.contains("joc")) return "Atmos";
         if (low.contains("7.1") || low.contains("truehd") || low.contains("dts-hd")) return "7.1";
         if (low.contains("5.1") || low.contains("dd5") || low.contains("dd+5") || low.contains("eac3") || low.contains("ac3")) return "5.1";
         if (low.contains("2.0") || low.contains("stereo")) return "2.0";
@@ -910,7 +931,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             ExternalAudioTrack matchedExt = findExternalByAssignedId(tr.id);
             if (matchedExt != null) {
                 String ch = detectChannelBadge(tr.name + " " + matchedExt.label);
-                return ch.isEmpty() ? matchedExt.label : (matchedExt.label + " (" + ch + ")");
+                return (ch.isEmpty() || matchedExt.label.toLowerCase(Locale.US).contains(ch.toLowerCase(Locale.US)))
+                        ? matchedExt.label
+                        : (matchedExt.label + " (" + ch + ")");
             }
         }
         String raw = tr.name != null ? tr.name.trim() : "";
