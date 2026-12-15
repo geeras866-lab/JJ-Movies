@@ -132,7 +132,6 @@ function detectAudioLabelFromPath(rawPath, fallbackIdx) {
   let decoded = String(rawPath || "").split("?")[0];
   try { decoded = decodeURIComponent(decoded); } catch (_) {}
 
-  // Strip multi-language pack tags like "[Hin + Mal + Kan]" before matching
   const cleaned = decoded
     .replace(/\[[^\[\]]*[+&/,][^[\]]*\]/g, " ")
     .replace(/\([^()]*[+&/,][^()]*\)/g, " ")
@@ -173,20 +172,46 @@ function detectAudioLabelFromPath(rawPath, fallbackIdx) {
   return `Audio ${fallbackIdx + 1}`;
 }
 
-function parseExtraAudioList(rawVal) {
+function parseExtraAudioData(rawVal) {
   const lines = String(rawVal || "")
     .split(/\r?\n+/)
     .map((l) => l.trim())
     .filter(Boolean);
 
   const items = [];
+  let overrideLabels = [];
 
   for (const line of lines) {
+    // Full-line override: "LABELS=Telugu, Hindi, Malayalam, Kannada"
+    const hasLinkAfterPipe = line.includes("|") && /\|[^|]*(?:\/|https?:\/\/|=)/i.test(line);
+    if (!hasLinkAfterPipe) {
+      const labelMatch = line.match(/^(?:labels|audio_labels|tracks|names)\s*[:=]\s*(.+)$/i);
+      if (labelMatch) {
+        const parsed = labelMatch[1]
+          .split(/[,|]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (parsed.length) overrideLabels = parsed;
+        continue;
+      }
+    }
+
     const segments = line.split("|").map((s) => s.trim()).filter(Boolean);
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
 
-      // Support "Tamil | b2_1/path.eac3" pair syntax
+      // Inline override: "LABELS=Telugu, Hindi, Malayalam, Kannada | Tamil=b2_1/..."
+      const inlineLabelMatch = seg.match(/^(?:labels|audio_labels|tracks|names)\s*[:=]\s*(.+)$/i);
+      if (inlineLabelMatch) {
+        const parsed = inlineLabelMatch[1]
+          .split(/,+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (parsed.length) overrideLabels = parsed;
+        continue;
+      }
+
+      // Support "Tamil | b2_1/path.eac3"
       if (
         i + 1 < segments.length &&
         seg.length <= 28 &&
@@ -234,7 +259,10 @@ function parseExtraAudioList(rawVal) {
     }
   }
 
-  return items.filter((item) => item.raw);
+  return {
+    entries: items.filter((item) => item.raw),
+    labels: overrideLabels
+  };
 }
 
 function getSbConfig(env) {
@@ -307,11 +335,11 @@ async function resolveExtraAudioById(env, id, episodeId) {
   const now = Date.now();
   const cached = streamPathCache.get(cacheKey);
   if (cached && cached.exp > now) {
-    return parseExtraAudioList(cached.val);
+    return parseExtraAudioData(cached.val);
   }
 
   const sb = getSbConfig(env);
-  if (!sb) return [];
+  if (!sb) return { entries: [], labels: [] };
 
   let found = "";
   if (episodeId) {
@@ -346,7 +374,7 @@ async function resolveExtraAudioById(env, id, episodeId) {
 
   streamPathCache.set(cacheKey, { val: found, exp: now + STREAM_PATH_TTL_MS });
   trimMap(streamPathCache);
-  return parseExtraAudioList(found);
+  return parseExtraAudioData(found);
 }
 
 async function signSingleMediaFile(rawFile, workerUrl, secret, clientIp) {
@@ -429,14 +457,17 @@ export async function onRequestGet(context) {
   const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
   const clientIp = String(request.headers.get("CF-Connecting-IP") || "anon");
 
-  // Extra Audio Tracks Resolver
+  // Extra Audio Tracks & Track Label Override Resolver
   if (server === "audio") {
-    const [audioEntries, workerUrl] = await Promise.all([
+    const [audioData, workerUrl] = await Promise.all([
       resolveExtraAudioById(env, id, episodeId),
       getActiveWorkerUrl(env)
     ]);
 
-    if (!audioEntries.length) {
+    const entries = (audioData && audioData.entries) || [];
+    const labels = (audioData && audioData.labels) || [];
+
+    if (!entries.length && !labels.length) {
       return new Response(JSON.stringify({ tracks: [] }), {
         status: 200,
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
@@ -444,14 +475,19 @@ export async function onRequestGet(context) {
     }
 
     const signedList = await Promise.all(
-      audioEntries.map(async (item) => {
+      entries.map(async (item) => {
         const res = await signSingleMediaFile(item.raw, workerUrl, secret, clientIp);
         if (!res.ok || !res.url) return null;
         return { label: item.label, url: res.url };
       })
     );
 
-    return new Response(JSON.stringify({ tracks: signedList.filter(Boolean) }), {
+    const finalTracks = signedList.filter(Boolean);
+    if (labels.length) {
+      finalTracks.unshift({ type: "labels", labels, url: "" });
+    }
+
+    return new Response(JSON.stringify({ tracks: finalTracks }), {
       status: 200,
       headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
     });
