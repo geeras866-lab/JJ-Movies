@@ -128,25 +128,113 @@ function pickPartFromDualLink(rawVal, part) {
   return parts[0] || "";
 }
 
+function detectAudioLabelFromPath(rawPath, fallbackIdx) {
+  let decoded = String(rawPath || "").split("?")[0];
+  try { decoded = decodeURIComponent(decoded); } catch (_) {}
+
+  // Strip multi-language pack tags like "[Hin + Mal + Kan]" before matching
+  const cleaned = decoded
+    .replace(/\[[^\[\]]*[+&/,][^[\]]*\]/g, " ")
+    .replace(/\([^()]*[+&/,][^()]*\)/g, " ")
+    .replace(/[._-]+/g, " ")
+    .toLowerCase();
+
+  const langRules = [
+    [/\b(telugu|tel)\b/, "Telugu"],
+    [/\b(tamil|tam)\b/, "Tamil"],
+    [/\b(hindi|hin)\b/, "Hindi"],
+    [/\b(malayalam|mal)\b/, "Malayalam"],
+    [/\b(kannada|kan)\b/, "Kannada"],
+    [/\b(english|eng)\b/, "English"],
+    [/\b(japanese|jpn|jap)\b/, "Japanese"],
+    [/\b(korean|kor)\b/, "Korean"]
+  ];
+
+  let foundLang = "";
+  let earliest = Infinity;
+  for (const [re, name] of langRules) {
+    const m = cleaned.match(re);
+    if (m && m.index < earliest) {
+      earliest = m.index;
+      foundLang = name;
+    }
+  }
+
+  const lowFull = decoded.toLowerCase();
+  let ch = "";
+  if (lowFull.includes("atmos") || lowFull.includes("joc")) ch = "Atmos";
+  else if (lowFull.includes("7.1") || lowFull.includes("truehd")) ch = "7.1";
+  else if (/5\.1|dd5|dd\+5|eac3|ec-3|ac3/.test(lowFull)) ch = "5.1";
+  else if (lowFull.includes("2.0") || lowFull.includes("stereo")) ch = "2.0";
+
+  if (foundLang) {
+    return ch ? `${foundLang} (${ch})` : foundLang;
+  }
+  return `Audio ${fallbackIdx + 1}`;
+}
+
 function parseExtraAudioList(rawVal) {
-  return String(rawVal || "")
-    .split(/[|\n]+/)
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry, idx) => {
-      const eq = entry.indexOf("=");
-      if (eq > 0 && eq < 32 && !entry.slice(0, eq).includes("/") && !entry.slice(0, eq).includes(":")) {
-        return {
-          label: entry.slice(0, eq).trim() || `Audio ${idx + 1}`,
-          raw: entry.slice(eq + 1).trim()
-        };
+  const lines = String(rawVal || "")
+    .split(/\r?\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const items = [];
+
+  for (const line of lines) {
+    const segments = line.split("|").map((s) => s.trim()).filter(Boolean);
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+
+      // Support "Tamil | b2_1/path.eac3" pair syntax
+      if (
+        i + 1 < segments.length &&
+        seg.length <= 28 &&
+        !seg.includes("/") &&
+        !seg.includes("=") &&
+        !seg.includes("://") &&
+        (segments[i + 1].includes("/") || /^https?:\/\//i.test(segments[i + 1]))
+      ) {
+        items.push({ label: seg, raw: segments[i + 1] });
+        i++;
+        continue;
       }
-      return {
-        label: `Audio ${idx + 1}`,
-        raw: entry
-      };
-    })
-    .filter((item) => item.raw);
+
+      // Support "Tamil=b2_1/path.eac3"
+      const eq = seg.indexOf("=");
+      if (eq > 0 && eq < 32 && !seg.slice(0, eq).includes("/") && !seg.slice(0, eq).includes(":")) {
+        const lbl = seg.slice(0, eq).trim();
+        const raw = seg.slice(eq + 1).trim();
+        if (raw) {
+          items.push({
+            label: lbl || detectAudioLabelFromPath(raw, items.length),
+            raw
+          });
+        }
+        continue;
+      }
+
+      // Support "Tamil: b2_1/path.eac3"
+      const colonMatch = seg.match(/^([a-zA-Z0-9 .()+_-]{2,28})\s*:\s*((?:https?:\/\/|b2_|[a-zA-Z0-9_-]+\/).+)$/i);
+      if (colonMatch && !/^https?$/i.test(colonMatch[1].trim())) {
+        items.push({
+          label: colonMatch[1].trim(),
+          raw: colonMatch[2].trim()
+        });
+        continue;
+      }
+
+      // Plain B2 path or URL -> auto-detect language from filename
+      if (seg) {
+        items.push({
+          label: detectAudioLabelFromPath(seg, items.length),
+          raw: seg
+        });
+      }
+    }
+  }
+
+  return items.filter((item) => item.raw);
 }
 
 function getSbConfig(env) {
