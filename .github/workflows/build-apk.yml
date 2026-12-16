@@ -1,4 +1,4 @@
-name: Build JJ Movies Android APK (Anti-Sniffer)
+name: Build Pure Native JJ Movies APK (.dex + C++ Encrypted)
 
 on:
   push:
@@ -6,1267 +6,412 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'APK Version Number (e.g. 1.0.0, 1.0.1, 1.0.2)'
+        description: 'APK Version Name (e.g. 2.0.0)'
         required: true
-        default: '1.0.0'
+        default: '2.0.0'
       version_code:
-        description: 'Android Version Code (Integer: 1, 2, 3...)'
+        description: 'Android Version Code (Integer: 4, 5, 6...)'
         required: true
-        default: '3'
+        default: '4'
 
 jobs:
-  build-apk:
+  build-native-apk:
     runs-on: ubuntu-latest
-    env:
-      SITE_URL: https://jj-movies.pages.dev/
 
     steps:
-      - name: 📥 Checkout Repository Code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: ☕ Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
 
-      - name: 🟢 Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: ⚡ Enable Gradle Cache
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
-      - name: 📦 Prepare Web Assets (Admin Excluded for Security)
-        env:
-          APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
+      - name: Unpack Pure Native Android Project + C++ Vault
         run: |
-          mkdir -p www
-          cp index.html app.js style.css www/
-          if [ -f offline.html ]; then cp offline.html www/; fi
-          if [ -f sw.js ]; then cp sw.js www/; fi
-          if [ -f tv.js ]; then cp tv.js www/; fi
-          if [ -f tv.css ]; then cp tv.css www/; fi
+          cat << 'B64EOF' | base64 -d | tar -xzf -
+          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
+          leYg9oQkkrZBaO3b2vW1PjxD9lR3XTTaKRE1rPTCZ9XPXRujf10zhxPLdl4IrP/5ENmufg2xHJGjYLrcKTkkxH9J2eAgbEhAPN/g
+          +oP7vhHb+WL9F/y/4P8F/y/4v4z/UzvaBrkxBqx/RHypcrH+DPy/UWtths9/6vVqcf/7UfH/fVubImqJVXAN03nKTkt2SGC0pxsb
+          znCCppqjBqlAITjae0JJ7FmJsGf24yklr8GNPnInOyUSmW1ADbbSchMESdmTCl75lrwd3xb4glpNnvtnO0Pw82NnOick3PPF0LYM
+          A0wLvliRtYtZu/kisN08h2C9mk1RKaajy9FoQsM3tjYbsDys8gqWDSHkyRnYTmkBYtZQM+RFZ9oIKGHXcl1rulNq1EczfjBkQBxp
+          RGx9eceUMK76djXaOOmAb1aLvOLBAan+/jt9tKEvqFOo5xRWSqyWp+e5qDauogORLeG4ZacUmFGJ0BsdeeqgH7z3/Br8vWc33rga
+          U1/vhT7GsriLBBmeiuwcFYUJLHbFrJjC4leOpNJUs8e62bdmO6X1enM0i6+QYblJltyFC3H9SrV2EmhWtgfYJiVlROJZlrOtDpet
+          DmJWfZClkYx2vuLY1kAQ8RZGcmHXO47BzGCffNLLX+g/42VXbzqzDGXdWwMXvrKMUczqXA7xxL3+AKPGAPQ8shmIEr+UPlcyaY2t
+          3b39rayTVmt8zkk7xn+//KkSqng8v9a8txnu7u61erXMM1xXW04cJ/xmfZ1cXFknCPaD2/q3Qjxn9PX1F9HK9F22Gb9yTTrlBDTc
+          N3mIaW9u3dPcxfLr4UT3goWkT9COeAVHKWPU//J3/wr3hirptTuG0dVmjmcfzEw+TMTPSj6tz7lBvEKmjUCQecy7hEc2qcS2PG/9
+          vNv0XnBd7UuYh1o9ddVjirqYaUMsBB7PDVefGToEia6p9Vb2Gdxudhq7+RjtKibF30n7Nv6TxjfEGcmN2FXNyB03VN3MsqWGVIBU
+          KmDlszF5QWfICtobfzvLzsBzg0xzyxMjc5TKLBOsZjsB8aGhdInHZ4dmXKNCgfNU8S86KR+ViwneBPC/5+B1Wj6xlD3rxgRHLFa8
+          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
+          w+oafqis4ydrW8o6fnjQqA7XaUH8E16Qf7cuG1vden2tAQ/qLVy8UVUI4J8Do8Q36+vKvm47rvJaWV/PPgJylJE0gmZjrVmdtBe1
+          LdzhltpScA/ra9vK+rbaWtse4l5uQX/b+J/1mgoDwa9xmS2jCY/qKq6nbq7V8FDx67W6WlcaagP+HdbVGq4K41+H1+QLBnfZDA/s
+          Ag0tc7TqkbU3P9vInm/QpfHrlicL+a+Q/wr5r5D/0uQ/sP9ozgzviKv3/2hX6xH/j1a9kP++DPkv4o/R5M9YPLFPfBqS+CDDc5yw
+          h99x8kSSHCGTH2rba7X6ZL2+aEzWG4v6pLVYb/18vLm2PWlcbh60Fq1J/XL75+N6ba1x0OjW1O21hoK/q9v4b2tRa2Kpo6bWlCp+
+          UVfqa/UJFkRqRHDAYgZ+Cv/UL1vdeoNUqoNQ0VAAHAFa21artYPGZVPd3sZVL8nvn0uPSLoo+H/B/wv+X/D/LPz/Shu+XyL9U7r/
+          RyvM/2vNzSL+Y8H/787/65h/1w421a2G0VJb22vr8PeoVl9rGmDNATOPgrX/GrEB1I6g4FqtcVCvLtbrj4pPF/y/4P8F/y8+n5P/
+          G9b98P/Ndjj+A/wq+H/B/++u/2MGP1mvXbaxIr9eVzfbCv5bb2I5QFlv4b8Xm1hvrzeVzbX2on7QHq5T5X69vgbKPf6nvqhVo0aA
+          usQIUKt2sbSxBaaDbfwSyxW47Z+PsaxR2+TgrjPA63UHAK7XSW2FNoiBX9QauGhtUyEVcf0WADvAcOkgaupmDYssjW04ragpUJh8
+          gefkPANXxm/JF/z/IkWMKfh/wf8L/l/w/yz837LBdS+/GJBq/9+MxH+o1Yr4zwX/X4H+X1trMcN+C0z6xLC/KeXpMsP+Jhj2W55h
+          vwWG/RY17G8eNC43iUkfeHRzrVZbrNcof64p64yzUzYvCBMH24vmpL1Ybx7UmrhiA1eE4wlat6q2WrhLTSyZYIaO/zi4Q/gn/l67
+          rN3LwUHB/wv+X9z/KPh/Fv4/0+bOEuEfMuR/CPP/2matuP/xpfL/LSn/3/os/L+9VtueNC9bB+0F4bdNcqoPTybrza/CwF/w/4L/
+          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
+          B64EOF
+          cp VlcPlayerActivity.java native-app/app/src/main/java/com/jjmovies/app/VlcPlayerActivity.java
+          cp EmbedSnifferActivity.java native-app/app/src/main/java/com/jjmovies/app/EmbedSnifferActivity.java
 
-          node -e 'const fs = require("fs"); const p = "www/app.js"; const ver = process.env.APP_VER || "1.0.0"; const cur = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, "window.JJ_BUILD_VERSION = " + JSON.stringify(ver) + ";\n" + cur);'
-
-          npm init -y
-          npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 @capacitor/app@^7.0.0 @capacitor/screen-orientation@^7.0.0
-
-          npx cap init "JJ Movies" "com.jjmovies.app" --web-dir www
-          npx cap add android
-
-      - name: 🔧 Configure Native LibVLC Bridge, Embed Sniffer & Anti-Sniffer Security
+      - name: Apply Version Name & Code
         env:
-          VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
-          VER_CODE: ${{ github.event.inputs.version_code || '3' }}
+          VER_NAME: ${{ github.event.inputs.app_version || '2.0.0' }}
+          VER_CODE: ${{ github.event.inputs.version_code || '4' }}
         run: |
-          mkdir -p android/app/src/main/res/xml
-          cat << 'EOF' > android/app/src/main/res/xml/network_security_config.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <network-security-config>
-              <base-config cleartextTrafficPermitted="false">
-                  <trust-anchors>
-                      <certificates src="system" />
-                  </trust-anchors>
-              </base-config>
-          </network-security-config>
-          EOF
-
           python3 - << 'PYEOF'
           import os, re
-          p = "android/app/build.gradle"
+          p = "native-app/app/build.gradle"
           s = open(p, encoding="utf-8").read()
-          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "3")}', s, count=1)
-          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
+          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "4")}', s, count=1)
+          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "2.0.0")}"', s, count=1)
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
-          python3 - << 'PYEOF'
-          import re, xml.etree.ElementTree as ET
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, encoding="utf-8").read()
-
-          def set_app_attr(xml_str, attr, val):
-              m = re.search(r'<application\b[^>]*>', xml_str, flags=re.S)
-              if not m:
-                  return xml_str
-              tag = m.group(0)
-              if re.search(rf'\b{re.escape(attr)}\s*=', tag):
-                  new_tag = re.sub(rf'\b{re.escape(attr)}\s*=\s*"[^"]*"', f'{attr}="{val}"', tag, count=1)
-              else:
-                  new_tag = tag.replace("<application", f'<application {attr}="{val}"', 1)
-              return xml_str[:m.start()] + new_tag + xml_str[m.end():]
-
-          s = set_app_attr(s, "android:usesCleartextTraffic", "false")
-          s = set_app_attr(s, "android:networkSecurityConfig", "@xml/network_security_config")
-          s = set_app_attr(s, "android:hardwareAccelerated", "true")
-          s = set_app_attr(s, "android:allowBackup", "false")
-          s = re.sub(
-              r'android:configChanges="[^"]*"',
-              'android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
-              s
-          )
-          if "ACCESS_NETWORK_STATE" not in s:
-              s = s.replace(
-                  "</manifest>",
-                  '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
-                  '</manifest>'
-              )
-          ET.fromstring(s)
-          open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
-          cat << 'EOF' > android/app/src/main/java/com/jjmovies/app/MainActivity.java
-          package com.jjmovies.app;
-
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.pm.ActivityInfo;
-          import android.content.pm.ApplicationInfo;
-          import android.content.pm.PackageInfo;
-          import android.content.pm.PackageManager;
-          import android.graphics.Color;
-          import android.graphics.drawable.ColorDrawable;
-          import android.net.ConnectivityManager;
-          import android.net.Network;
-          import android.net.NetworkCapabilities;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.os.Debug;
-          import android.os.Process;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.view.WindowManager;
-          import android.webkit.CookieManager;
-          import android.webkit.JavascriptInterface;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebSettings;
-          import android.webkit.WebStorage;
-          import android.webkit.WebView;
-          import android.widget.FrameLayout;
-          import android.widget.Toast;
-          import com.getcapacitor.BridgeActivity;
-          import com.getcapacitor.BridgeWebChromeClient;
-          import java.io.File;
-          import java.net.NetworkInterface;
-          import java.util.Enumeration;
-          import java.util.Locale;
-
-          public class MainActivity extends BridgeActivity {
-
-              private View customView;
-              private WebChromeClient.CustomViewCallback customViewCallback;
-              private FrameLayout fullscreenContainer;
-
-              private boolean isEmulatorOrPc() {
-                  String fp = (Build.FINGERPRINT != null ? Build.FINGERPRINT : "").toLowerCase(Locale.US);
-                  String model = (Build.MODEL != null ? Build.MODEL : "").toLowerCase(Locale.US);
-                  String manuf = (Build.MANUFACTURER != null ? Build.MANUFACTURER : "").toLowerCase(Locale.US);
-                  String brand = (Build.BRAND != null ? Build.BRAND : "").toLowerCase(Locale.US);
-                  String device = (Build.DEVICE != null ? Build.DEVICE : "").toLowerCase(Locale.US);
-                  String product = (Build.PRODUCT != null ? Build.PRODUCT : "").toLowerCase(Locale.US);
-                  String hw = (Build.HARDWARE != null ? Build.HARDWARE : "").toLowerCase(Locale.US);
-
-                  if (fp.contains("generic") || fp.contains("vbox") || fp.contains("emulator")) return true;
-                  if (model.contains("google_sdk") || model.contains("emulator") || model.contains("android sdk built for")
-                      || model.contains("bluestacks") || model.contains("nox") || model.contains("ldplayer")
-                      || model.contains("memu") || model.contains("droid4x") || model.contains("genymotion")) return true;
-                  if (manuf.contains("genymotion") || manuf.contains("bluestacks") || manuf.contains("bignox")
-                      || manuf.contains("microvirt") || manuf.contains("ldmnq")) return true;
-                  if (hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox86") || hw.contains("nox") || hw.contains("ttvm")) return true;
-                  if (product.contains("sdk_gphone") || product.contains("google_sdk") || product.contains("sdk_x86")
-                      || product.contains("vbox86p") || product.contains("emulator") || product.contains("simulator")) return true;
-                  if (brand.startsWith("generic") && device.startsWith("generic")) return true;
-
-                  String[] qemuFiles = {
-                      "/dev/socket/qemud", "/dev/qemu_pipe", "/system/lib/libc_malloc_debug_qemu.so",
-                      "/sys/qemu_trace", "/system/bin/qemu-props", "/dev/bst_gps", "/dev/bst_ime"
-                  };
-                  for (String path : qemuFiles) {
-                      if (new File(path).exists()) return true;
-                  }
-                  return false;
-              }
-
-              private boolean isVpnOrProxyOrSnifferActive() {
-                  try {
-                      ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-                      if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                          Network activeNet = cm.getActiveNetwork();
-                          if (activeNet != null) {
-                              NetworkCapabilities caps = cm.getNetworkCapabilities(activeNet);
-                              if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                                  return true;
-                              }
-                          }
-                      }
-                  } catch (Throwable ignored) {}
-
-                  try {
-                      Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
-                      if (nis != null) {
-                          while (nis.hasMoreElements()) {
-                              NetworkInterface ni = nis.nextElement();
-                              if (ni != null && ni.isUp()) {
-                                  String name = ni.getName() != null ? ni.getName().toLowerCase(Locale.US) : "";
-                                  if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("pptp")) {
-                                      return true;
-                                  }
-                              }
-                          }
-                      }
-                  } catch (Throwable ignored) {}
-
-                  try {
-                      String proxyHost = System.getProperty("http.proxyHost");
-                      String httpsProxy = System.getProperty("https.proxyHost");
-                      if ((proxyHost != null && !proxyHost.trim().isEmpty())
-                          || (httpsProxy != null && !httpsProxy.trim().isEmpty())) {
-                          return true;
-                      }
-                  } catch (Throwable ignored) {}
-
-                  String[] snifferPkgs = {
-                      "com.emanuelef.remote_capture",
-                      "com.guoshi.httpcanary",
-                      "com.guoshi.httpcanary.premium",
-                      "app.greyshirts.sslcapture",
-                      "com.reqable.android",
-                      "com.minhui.networkcapture"
-                  };
-                  PackageManager pm = getPackageManager();
-                  for (String pkg : snifferPkgs) {
-                      try {
-                          pm.getPackageInfo(pkg, 0);
-                          return true;
-                      } catch (Exception ignored) {}
-                  }
-                  return false;
-              }
-
-              private boolean isDebuggerOrInspectAttached() {
-                  if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) return true;
-                  try {
-                      if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return true;
-                  } catch (Exception ignored) {}
-                  return false;
-              }
-
-              private void triggerCorruptAndKill(String reason) {
-                  try {
-                      CookieManager.getInstance().removeAllCookies(null);
-                      WebStorage.getInstance().deleteAllData();
-                  } catch (Exception ignored) {}
-                  try {
-                      if (getBridge() != null && getBridge().getWebView() != null) {
-                          WebView wv = getBridge().getWebView();
-                          wv.clearCache(true);
-                          wv.loadUrl("about:blank");
-                          wv.destroy();
-                      }
-                  } catch (Exception ignored) {}
-                  Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
-                  finishAffinity();
-                  Process.killProcess(Process.myPid());
-                  System.exit(1);
-              }
-
-              private boolean checkSecurityOrKill() {
-                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached()) {
-                      triggerCorruptAndKill("App package corrupted. Unsupported environment.");
-                      return false;
-                  }
-                  if (isVpnOrProxyOrSnifferActive()) {
-                      triggerCorruptAndKill("Security Alert: Sniffer / VPN / Proxy detected.");
-                      return false;
-                  }
-                  return true;
-              }
-
-              private void hideSystemUi() {
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                  );
-              }
-
-              private void closeCustomView() {
-                  if (customView == null) return;
-                  ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-                  if (fullscreenContainer != null) {
-                      decor.removeView(fullscreenContainer);
-                  }
-                  fullscreenContainer = null;
-                  customView = null;
-                  if (customViewCallback != null) {
-                      customViewCallback.onCustomViewHidden();
-                      customViewCallback = null;
-                  }
-                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-                  hideSystemUi();
-              }
-
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  WebView.setWebContentsDebuggingEnabled(false);
-
-                  if (!checkSecurityOrKill()) return;
-
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0B0D14")));
-                  getWindow().setStatusBarColor(Color.parseColor("#0B0D14"));
-                  getWindow().setNavigationBarColor(Color.parseColor("#0B0D14"));
-                  getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0B0D14"));
-
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                      WindowManager.LayoutParams lp = getWindow().getAttributes();
-                      lp.layoutInDisplayCutoutMode =
-                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-                      getWindow().setAttributes(lp);
-                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                      WindowManager.LayoutParams lp = getWindow().getAttributes();
-                      lp.layoutInDisplayCutoutMode =
-                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                      getWindow().setAttributes(lp);
-                  }
-                  hideSystemUi();
-
-                  WebView wv = getBridge().getWebView();
-                  WebSettings ws = wv.getSettings();
-                  ws.setMediaPlaybackRequiresUserGesture(false);
-                  ws.setJavaScriptEnabled(true);
-                  ws.setDomStorageEnabled(true);
-                  ws.setDatabaseEnabled(true);
-                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setSupportMultipleWindows(false);
-                  ws.setJavaScriptCanOpenWindowsAutomatically(false);
-
-                  String ua = ws.getUserAgentString();
-                  if (ua != null) {
-                      ws.setUserAgentString(ua.replace("; wv", ""));
-                  }
-
-                  CookieManager cm = CookieManager.getInstance();
-                  cm.setAcceptCookie(true);
-                  cm.setAcceptThirdPartyCookies(wv, true);
-
-                  wv.addJavascriptInterface(new Object() {
-                      @JavascriptInterface
-                      public void playVideo(String url, String title) {
-                          playVideoWithQuality(url, "", title);
-                      }
-
-                      @JavascriptInterface
-                      public void playVideoWithQuality(String hdUrl, String saverUrl, String title) {
-                          playVideoWithAudio(hdUrl, saverUrl, "[]", title);
-                      }
-
-                      @JavascriptInterface
-                      public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
-                          runOnUiThread(() -> {
-                              if (!checkSecurityOrKill()) return;
-                              String safeHd = hdUrl != null ? hdUrl.trim() : "";
-                              String safeSaver = saverUrl != null ? saverUrl.trim() : "";
-                              String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
-                              Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
-                              startActivity(intent);
-                          });
-                      }
-
-                      @JavascriptInterface
-                      public void playEmbedInVlc(String embedUrl, String title) {
-                          if (embedUrl == null || embedUrl.trim().isEmpty()) return;
-                          runOnUiThread(() -> {
-                              if (!checkSecurityOrKill()) return;
-                              Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
-                              intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
-                              intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies");
-                              startActivity(intent);
-                          });
-                      }
-
-                      @JavascriptInterface
-                      public int getAppVersionCode() {
-                          try {
-                              PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                  return (int) pInfo.getLongVersionCode();
-                              }
-                              return pInfo.versionCode;
-                          } catch (Exception e) {
-                              return 1;
-                          }
-                      }
-                  }, "AndroidVlc");
-
-                  wv.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
-                      @Override
-                      public void onShowCustomView(View view, WebChromeClient.CustomViewCallback callback) {
-                          if (customView != null) {
-                              callback.onCustomViewHidden();
-                              return;
-                          }
-                          customView = view;
-                          customViewCallback = callback;
-
-                          fullscreenContainer = new FrameLayout(MainActivity.this);
-                          fullscreenContainer.setBackgroundColor(Color.BLACK);
-                          fullscreenContainer.addView(view, new FrameLayout.LayoutParams(
-                              ViewGroup.LayoutParams.MATCH_PARENT,
-                              ViewGroup.LayoutParams.MATCH_PARENT));
-
-                          ((ViewGroup) getWindow().getDecorView()).addView(
-                              fullscreenContainer,
-                              new ViewGroup.LayoutParams(
-                                  ViewGroup.LayoutParams.MATCH_PARENT,
-                                  ViewGroup.LayoutParams.MATCH_PARENT));
-
-                          setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                          hideSystemUi();
-                      }
-
-                      @Override
-                      public void onHideCustomView() {
-                          closeCustomView();
-                      }
-                  });
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (customView != null) {
-                      closeCustomView();
-                      return;
-                  }
-                  super.onBackPressed();
-              }
-
-              @Override
-              public void onResume() {
-                  super.onResume();
-                  if (!checkSecurityOrKill()) return;
-                  hideSystemUi();
-                  try {
-                      if (getBridge() != null && getBridge().getWebView() != null) {
-                          WebView wv = getBridge().getWebView();
-                          wv.onResume();
-                          wv.resumeTimers();
-                      }
-                  } catch (Exception ignored) {}
-              }
-
-              @Override
-              public void onWindowFocusChanged(boolean hasFocus) {
-                  super.onWindowFocusChanged(hasFocus);
-                  if (hasFocus) {
-                      hideSystemUi();
-                  }
-              }
-          }
-          EOF
-
-          cat << 'EOF' > android/app/src/main/java/com/jjmovies/app/EmbedSnifferActivity.java
-          package com.jjmovies.app;
-
-          import android.content.Intent;
-          import android.content.pm.ActivityInfo;
-          import android.graphics.Color;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.view.Gravity;
-          import android.view.View;
-          import android.view.WindowManager;
-          import android.webkit.CookieManager;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebResourceResponse;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import android.widget.FrameLayout;
-          import android.widget.LinearLayout;
-          import android.widget.ProgressBar;
-          import android.widget.TextView;
-          import android.widget.Toast;
-
-          import androidx.appcompat.app.AppCompatActivity;
-
-          import java.io.ByteArrayInputStream;
-          import java.util.Locale;
-          import java.util.Map;
-          import java.util.concurrent.atomic.AtomicBoolean;
-
-          public class EmbedSnifferActivity extends AppCompatActivity {
-
-              public static final String EXTRA_EMBED_URL = "embed_url";
-              public static final String EXTRA_VIDEO_TITLE = "video_title";
-
-              private static final String SNIFFER_UA =
-                  "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
-
-              private WebView snifferWebView;
-              private LinearLayout loadingOverlay;
-              private TextView hintBanner;
-              private final Handler handler = new Handler(Looper.getMainLooper());
-              private final AtomicBoolean streamCaptured = new AtomicBoolean(false);
-
-              private String embedUrl = "";
-              private String videoTitle = "JJ Movies";
-              private String lastPageUrl = "";
-
-              private final Runnable revealWebViewRunnable = () -> {
-                  if (!streamCaptured.get() && !isFinishing()) {
-                      if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
-                      if (hintBanner != null) hintBanner.setVisibility(View.VISIBLE);
-                  }
-              };
-
-              private void hideSystemUi() {
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                  );
-              }
-
-              private boolean isAdUrl(String url) {
-                  if (url == null) return false;
-                  String u = url.toLowerCase(Locale.US);
-                  return u.contains("doubleclick.net")
-                      || u.contains("googlesyndication")
-                      || u.contains("popads")
-                      || u.contains("popcash")
-                      || u.contains("propellerads")
-                      || u.contains("adsterra")
-                      || u.contains("exoclick")
-                      || u.contains("clickadu")
-                      || u.contains("hilltopads")
-                      || u.contains("monetag")
-                      || u.contains("acscdn")
-                      || u.contains("trafficjunky")
-                      || u.contains("juicyads")
-                      || u.contains("histats.com")
-                      || u.contains("mc.yandex.ru")
-                      || u.contains("/vast")
-                      || u.contains("prebid");
-              }
-
-              private boolean isRealMediaStream(String url) {
-                  if (url == null || url.isEmpty()) return false;
-                  String u = url.toLowerCase(Locale.US);
-                  if (u.startsWith("blob:") || u.startsWith("data:")) return false;
-                  if (isAdUrl(u)) return false;
-
-                  if (u.contains(".jpg") || u.contains(".jpeg") || u.contains(".png")
-                      || u.contains(".webp") || u.contains(".gif") || u.contains(".svg")
-                      || u.contains(".ico") || u.contains(".woff") || u.contains(".js")
-                      || u.contains(".css") || u.contains(".vtt") || u.contains(".srt")
-                      || u.contains(".ts?") || u.endsWith(".ts") || u.contains(".m4s")) {
-                      return false;
-                  }
-
-                  return u.contains(".m3u8")
-                      || u.contains(".mp4")
-                      || u.contains(".mpd")
-                      || u.contains("master.txt")
-                      || u.contains("/hls/")
-                      || (u.contains("mime=video") && !u.contains("preview"));
-              }
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  hideSystemUi();
-
-                  embedUrl = getIntent().getStringExtra(EXTRA_EMBED_URL);
-                  String t = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
-                  if (t != null && !t.trim().isEmpty()) videoTitle = t.trim();
-
-                  if (embedUrl == null || embedUrl.trim().isEmpty()) {
-                      Toast.makeText(this, "Invalid embed link", Toast.LENGTH_SHORT).show();
-                      finish();
-                      return;
-                  }
-                  lastPageUrl = embedUrl.trim();
-
-                  FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(Color.BLACK);
-
-                  snifferWebView = new WebView(this);
-                  snifferWebView.setBackgroundColor(Color.BLACK);
-                  root.addView(snifferWebView, new FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.MATCH_PARENT
-                  ));
-
-                  hintBanner = new TextView(this);
-                  hintBanner.setText("▶ Tap Play once — opening in JJ Player automatically");
-                  hintBanner.setTextColor(Color.WHITE);
-                  hintBanner.setTextSize(12.5f);
-                  hintBanner.setBackgroundColor(Color.parseColor("#CCFF2450"));
-                  hintBanner.setPadding(24, 14, 24, 14);
-                  hintBanner.setGravity(Gravity.CENTER);
-                  hintBanner.setVisibility(View.GONE);
-                  root.addView(hintBanner, new FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.WRAP_CONTENT,
-                      Gravity.TOP
-                  ));
-
-                  loadingOverlay = new LinearLayout(this);
-                  loadingOverlay.setOrientation(LinearLayout.VERTICAL);
-                  loadingOverlay.setGravity(Gravity.CENTER);
-                  loadingOverlay.setBackgroundColor(Color.parseColor("#FF0B0D14"));
-
-                  ProgressBar pb = new ProgressBar(this);
-                  pb.getIndeterminateDrawable().setTint(Color.parseColor("#FF2450"));
-                  loadingOverlay.addView(pb);
-
-                  TextView tvLoad = new TextView(this);
-                  tvLoad.setText("⚡ Extracting stream for JJ Player...");
-                  tvLoad.setTextColor(Color.WHITE);
-                  tvLoad.setTextSize(14f);
-                  tvLoad.setPadding(0, 24, 0, 0);
-                  loadingOverlay.addView(tvLoad);
-
-                  root.addView(loadingOverlay, new FrameLayout.LayoutParams(
-                      FrameLayout.LayoutParams.MATCH_PARENT,
-                      FrameLayout.LayoutParams.MATCH_PARENT
-                  ));
-
-                  setContentView(root);
-
-                  WebSettings ws = snifferWebView.getSettings();
-                  ws.setJavaScriptEnabled(true);
-                  ws.setDomStorageEnabled(true);
-                  ws.setDatabaseEnabled(true);
-                  ws.setMediaPlaybackRequiresUserGesture(false);
-                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setSupportMultipleWindows(false);
-                  ws.setJavaScriptCanOpenWindowsAutomatically(false);
-                  ws.setUserAgentString(SNIFFER_UA);
-
-                  CookieManager cm = CookieManager.getInstance();
-                  cm.setAcceptCookie(true);
-                  cm.setAcceptThirdPartyCookies(snifferWebView, true);
-
-                  snifferWebView.setWebChromeClient(new WebChromeClient());
-                  snifferWebView.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                          if (request == null || request.getUrl() == null) {
-                              return super.shouldInterceptRequest(view, request);
-                          }
-                          String reqUrl = request.getUrl().toString();
-
-                          if (isAdUrl(reqUrl)) {
-                              return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
-                          }
-
-                          if (!streamCaptured.get() && isRealMediaStream(reqUrl)) {
-                              if (streamCaptured.compareAndSet(false, true)) {
-                                  Map<String, String> headers = request.getRequestHeaders();
-                                  String ref = headers != null ? headers.get("Referer") : null;
-                                  if (ref == null || ref.isEmpty()) ref = lastPageUrl;
-                                  String ua = (headers != null && headers.get("User-Agent") != null)
-                                      ? headers.get("User-Agent") : SNIFFER_UA;
-                                  launchNativeVlc(reqUrl, ref, ua);
-                              }
-                              return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
-                          }
-
-                          return super.shouldInterceptRequest(view, request);
-                      }
-
-                      @Override
-                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                          if (request != null && request.getUrl() != null && isAdUrl(request.getUrl().toString())) {
-                              return true;
-                          }
-                          return false;
-                      }
-
-                      @Override
-                      public void onPageFinished(WebView view, String url) {
-                          super.onPageFinished(view, url);
-                          if (url != null && !url.isEmpty()) lastPageUrl = url;
-                          String autoPlayJs = "(function(){"
-                              + "try{"
-                              + "  if(window.jwplayer && typeof jwplayer().play==='function'){ jwplayer().play(true); }"
-                              + "  var btns=document.querySelectorAll('.jw-icon-display,.plyr__control--overlaid,.vjs-big-play-button,button[aria-label*=Play]');"
-                              + "  if(btns.length){ btns[0].click(); }"
-                              + "  var v=document.querySelector('video'); if(v){ v.muted=false; v.play().catch(function(){}); }"
-                              + "}catch(e){}"
-                              + "})();";
-                          view.evaluateJavascript(autoPlayJs, null);
-                      }
-                  });
-
-                  handler.postDelayed(revealWebViewRunnable, 5000L);
-                  snifferWebView.loadUrl(lastPageUrl);
-              }
-
-              private void launchNativeVlc(String mediaUrl, String referer, String userAgent) {
-                  handler.removeCallbacks(revealWebViewRunnable);
-                  runOnUiThread(() -> {
-                      if (isFinishing()) return;
-                      try {
-                          if (snifferWebView != null) {
-                              snifferWebView.stopLoading();
-                              snifferWebView.loadUrl("about:blank");
-                          }
-                      } catch (Exception ignored) {}
-
-                      Intent intent = new Intent(EmbedSnifferActivity.this, VlcPlayerActivity.class);
-                      intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, mediaUrl);
-                      intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, videoTitle);
-                      intent.putExtra(VlcPlayerActivity.EXTRA_REFERER, referer);
-                      intent.putExtra(VlcPlayerActivity.EXTRA_USER_AGENT, userAgent);
-                      startActivity(intent);
-                      finish();
-                  });
-              }
-
-              @Override
-              protected void onResume() {
-                  super.onResume();
-                  hideSystemUi();
-              }
-
-              @Override
-              protected void onDestroy() {
-                  handler.removeCallbacksAndMessages(null);
-                  if (snifferWebView != null) {
-                      try {
-                          snifferWebView.stopLoading();
-                          snifferWebView.destroy();
-                      } catch (Exception ignored) {}
-                      snifferWebView = null;
-                  }
-                  super.onDestroy();
-              }
-          }
-          EOF
-
-          python3 - << 'PYEOF'
-          import re
-          p = "android/app/src/main/res/values/styles.xml"
-          s = open(p, encoding="utf-8").read()
-          extra = (
-              '\n        <item name="android:windowBackground">@android:color/black</item>'
-              '\n        <item name="android:statusBarColor">@android:color/black</item>'
-              '\n        <item name="android:navigationBarColor">@android:color/black</item>'
-              '\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>'
-          )
-          s = re.sub(r'(<style name="AppTheme\.NoActionBar"[^>]*>)', r'\1' + extra, s, count=1)
-          open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
-          node -e '
-          const fs=require("fs");
-          const f="capacitor.config.json";
-          if(fs.existsSync(f)){
-            const c=JSON.parse(fs.readFileSync(f,"utf8"));
-            c.backgroundColor="#0b0d14";
-            c.android=Object.assign({},c.android,{backgroundColor:"#0b0d14",webContentsDebuggingEnabled:false});
-            c.server=Object.assign({},c.server,{url:process.env.SITE_URL,cleartext:false,errorPath:"offline.html"});
-            fs.writeFileSync(f,JSON.stringify(c,null,2));
-          }'
-
-      - name: 🎨 Generate Custom App Icon
+      - name: Build Obfuscated Native Release APK (R8 + C++ NDK)
+        working-directory: ./native-app
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Output APK
         run: |
-          npm install @capacitor/assets --save-dev
-          npx capacitor-assets generate --android --iconBackgroundColor '#0b0d14' --iconBackgroundColorDark '#0b0d14'
+          cp native-app/app/build/outputs/apk/release/app-release.apk ./jj-movies.apk
+          ls -lh ./jj-movies.apk
 
-          RES=android/app/src/main/res
-          mkdir -p $RES/values
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0D14</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
-
-          for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
-            if [ -f "$f" ]; then
-              sed -i 's#@mipmap/ic_launcher_background#@color/ic_launcher_background#g' "$f"
-            fi
-          done
-
-      - name: 🔄 Sync Web Code to Android
-        run: npx cap sync android
-
-      - name: 🩹 Fix Maven Central Mirror & Remove Kotlin Duplicates
-        run: |
-          python3 - << 'PYEOF'
-          import os
-          mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        mavenCentral()'
-          for p in ["android/build.gradle", "android/settings.gradle"]:
-              if os.path.exists(p):
-                  s = open(p, encoding="utf-8").read()
-                  if "maven-central.storage-download.googleapis.com" not in s:
-                      s = s.replace("mavenCentral()", mirror)
-                      open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
-          cat >> android/build.gradle << 'EOF'
-
-          allprojects {
-              configurations.all {
-                  exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
-                  exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
-              }
-          }
-          EOF
-
-      - name: 🎬 Inject Pure LibVLC + R8 Obfuscation
-        run: |
-          python3 - << 'PYEOF'
-          import re
-          p = "android/app/build.gradle"
-          s = open(p, encoding="utf-8").read()
-          if "abiFilters" not in s:
-              s = re.sub(
-                  r'(defaultConfig\s*\{)',
-                  r'\1\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }',
-                  s,
-                  count=1
-              )
-          s = re.sub(
-              r'minifyEnabled\s+false',
-              'minifyEnabled true\n            signingConfig signingConfigs.debug',
-              s
-          )
-          deps_add = (
-              '    implementation "org.videolan.android:libvlc-all:3.6.3"\n'
-              '    implementation "androidx.appcompat:appcompat:1.6.1"\n'
-          )
-          if "libvlc-all" not in s:
-              if re.search(r'dependencies\s*\{', s):
-                  s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps_add, s, count=1)
-              else:
-                  s += '\ndependencies {\n' + deps_add + '}\n'
-          open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
-          cat << 'EOF' >> android/app/proguard-rules.pro
-
-          # Keep Capacitor, JavascriptInterface, Sniffer & LibVLC
-          -keep class com.getcapacitor.** { *; }
-          -keep class org.videolan.libvlc.** { *; }
-          -keepclassmembers class * {
-              @android.webkit.JavascriptInterface <methods>;
-          }
-          -keep class com.jjmovies.app.MainActivity$* { *; }
-          -keep class com.jjmovies.app.EmbedSnifferActivity { *; }
-          -keep class com.jjmovies.app.VlcPlayerActivity { *; }
-          -dontwarn org.videolan.**
-          EOF
-
-          python3 - << 'PYEOF'
-          import xml.etree.ElementTree as ET
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, encoding="utf-8").read()
-          additions = ""
-          if "VlcPlayerActivity" not in s:
-              additions += """        <activity
-                      android:name=".VlcPlayerActivity"
-                      android:exported="false"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
-                      android:theme="@style/AppTheme.NoActionBar" />
-          """
-          if "EmbedSnifferActivity" not in s:
-              additions += """        <activity
-                      android:name=".EmbedSnifferActivity"
-                      android:exported="false"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
-                      android:theme="@style/AppTheme.NoActionBar" />
-          """
-          if additions:
-              s = s.replace("</application>", additions + "</application>", 1)
-              ET.fromstring(s)
-              open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
-          mkdir -p android/app/src/main/res/drawable
-          mkdir -p android/app/src/main/res/layout
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_circle.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-              <solid android:color="#22000000" />
-              <stroke android:width="2.2dp" android:color="#FFFFFF" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_jj_hud_pill.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#CC0D1526" />
-              <corners android:radius="14dp" />
-              <stroke android:width="1dp" android:color="#44FF2450" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_quality_pill.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#BB0D1526" />
-              <corners android:radius="18dp" />
-              <stroke android:width="1.2dp" android:color="#CCFF2450" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_play.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M8,5v14l11,-7z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_pause.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M6,19h4V5H6v14zM14,5v14h4V5h-4z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_tracks.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M20,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.1,4 20,4zM4,12h4v2H4V12zM14,18H4v-2h10V18zM20,18h-4v-2h4V18zM20,14H10v-2h10V14z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_rotate.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M12,4V1L8,5l4,4V6c3.31,0 6,2.69 6,6 0,1.01 -0.25,1.97 -0.7,2.8l1.46,1.46C19.54,15.03 20,13.57 20,12c0,-4.42 -3.58,-8 -8,-8zM12,18c-3.31,0 -6,-2.69 -6,-6 0,-1.01 0.25,-1.97 0.7,-2.8L5.24,7.74C4.46,8.97 4,10.43 4,12c0,4.42 3.58,8 8,8v3l4,-4 -4,-4v3z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_orient_lock.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M21,5H3C1.9,5 1,5.9 1,7v10c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2V7C23,5.9 22.1,5 21,5zM21,17H3V7h18V17zM14,11v-1c0,-1.1 -0.9,-2 -2,-2s-2,0.9 -2,2v1H9v4h6v-4H14zM13,11h-2v-1c0,-0.55 0.45,-1 1,-1s1,0.45 1,1V11z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_aspect.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M19,12h-2v3h-3v2h5v-5zM7,9h3V7H5v5h2V9zM21,3H3C1.9,3 1,3.9 1,5v14c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2V5C23,3.9 22.1,3 21,3zM21,19.01H3V4.99h18V19.01z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_lock.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10C20,8.9 19.1,8 18,8zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2S13.1,17 12,17zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_back.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_top_grad.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <gradient android:angle="270" android:startColor="#88000000" android:endColor="#00000000" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_bottom_grad.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <gradient android:angle="90" android:startColor="#99000000" android:endColor="#00000000" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/layout/activity_vlc_player.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:id="@+id/vlc_root"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:background="#000000">
-
-              <org.videolan.libvlc.util.VLCVideoLayout
-                  android:id="@+id/vlc_video_layout"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent" />
-
-              <LinearLayout
-                  android:id="@+id/loading_brand_container"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_centerInParent="true"
-                  android:background="@drawable/bg_jj_hud_pill"
-                  android:gravity="center"
-                  android:orientation="vertical"
-                  android:paddingStart="22dp"
-                  android:paddingTop="14dp"
-                  android:paddingEnd="22dp"
-                  android:paddingBottom="14dp"
-                  android:visibility="visible">
-
-                  <ProgressBar
-                      android:id="@+id/vlc_loading"
-                      android:layout_width="38dp"
-                      android:layout_height="38dp"
-                      android:indeterminateTint="#FF2450" />
-
-                  <TextView
-                      android:id="@+id/tv_loading_brand"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="8dp"
-                      android:letterSpacing="0.14"
-                      android:text="JJ MOVIES"
-                      android:textColor="#FFFFFF"
-                      android:textSize="14sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:id="@+id/tv_loading_sub"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="2dp"
-                      android:text="Loading..."
-                      android:textColor="#FF6B00"
-                      android:textSize="11sp" />
-              </LinearLayout>
-
-              <TextView
-                  android:id="@+id/tv_gesture_hud"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_centerInParent="true"
-                  android:background="@drawable/bg_jj_hud_pill"
-                  android:paddingStart="20dp"
-                  android:paddingTop="10dp"
-                  android:paddingEnd="20dp"
-                  android:paddingBottom="10dp"
-                  android:textColor="#FFFFFF"
-                  android:textSize="15sp"
-                  android:textStyle="bold"
-                  android:visibility="gone" />
-
-              <ImageButton
-                  android:id="@+id/btn_unlock"
-                  android:layout_width="48dp"
-                  android:layout_height="48dp"
-                  android:layout_alignParentStart="true"
-                  android:layout_centerVertical="true"
-                  android:layout_marginStart="24dp"
-                  android:background="@drawable/bg_vlc_circle"
-                  android:padding="12dp"
-                  android:scaleType="fitCenter"
-                  android:src="@drawable/ic_vlc_lock"
-                  android:visibility="gone" />
-
-              <RelativeLayout
-                  android:id="@+id/controls_overlay"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent">
-
-                  <RelativeLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="68dp"
-                      android:layout_alignParentTop="true"
-                      android:background="@drawable/bg_vlc_top_grad"
-                      android:paddingStart="16dp"
-                      android:paddingEnd="16dp">
-
-                      <ImageButton
-                          android:id="@+id/btn_back"
-                          android:layout_width="40dp"
-                          android:layout_height="40dp"
-                          android:layout_alignParentStart="true"
-                          android:layout_centerVertical="true"
-                          android:background="?attr/selectableItemBackgroundBorderless"
-                          android:padding="8dp"
-                          android:src="@drawable/ic_vlc_back" />
-
-                      <TextView
-                          android:id="@+id/tv_video_title"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_centerInParent="true"
-                          android:layout_marginStart="56dp"
-                          android:layout_marginEnd="110dp"
-                          android:ellipsize="end"
-                          android:gravity="center"
-                          android:maxLines="1"
-                          android:text="JJ Movies"
-                          android:textColor="#FFFFFF"
-                          android:textSize="16sp" />
-
-                      <TextView
-                          android:id="@+id/btn_quality"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_alignParentEnd="true"
-                          android:layout_centerVertical="true"
-                          android:background="@drawable/bg_vlc_quality_pill"
-                          android:paddingStart="12dp"
-                          android:paddingTop="6dp"
-                          android:paddingEnd="12dp"
-                          android:paddingBottom="6dp"
-                          android:text="⚙ Auto"
-                          android:textColor="#FFFFFF"
-                          android:textSize="12sp"
-                          android:textStyle="bold"
-                          android:visibility="gone" />
-                  </RelativeLayout>
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_alignParentBottom="true"
-                      android:background="@drawable/bg_vlc_bottom_grad"
-                      android:orientation="vertical"
-                      android:paddingStart="24dp"
-                      android:paddingTop="24dp"
-                      android:paddingEnd="24dp"
-                      android:paddingBottom="14dp">
-
-                      <RelativeLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:paddingStart="4dp"
-                          android:paddingEnd="4dp">
-
-                          <TextView
-                              android:id="@+id/tv_current_time"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_alignParentStart="true"
-                              android:text="0:00"
-                              android:textColor="#FFFFFF"
-                              android:textSize="12sp" />
-
-                          <TextView
-                              android:id="@+id/tv_total_time"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_alignParentEnd="true"
-                              android:text="0:00"
-                              android:textColor="#E2E8F0"
-                              android:textSize="12sp" />
-                      </RelativeLayout>
-
-                      <SeekBar
-                          android:id="@+id/vlc_seekbar"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="2dp"
-                          android:layout_marginBottom="8dp"
-                          android:paddingStart="6dp"
-                          android:paddingEnd="6dp"
-                          android:progressBackgroundTint="#55FFFFFF"
-                          android:progressTint="#FF6B00"
-                          android:thumbTint="#FF6B00" />
-
-                      <RelativeLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="52dp">
-
-                          <LinearLayout
-                              android:layout_width="wrap_content"
-                              android:layout_height="match_parent"
-                              android:layout_alignParentStart="true"
-                              android:gravity="center_vertical"
-                              android:orientation="horizontal">
-
-                              <ImageButton
-                                  android:id="@+id/btn_tracks"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_tracks" />
-
-                              <ImageButton
-                                  android:id="@+id/btn_rotate"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:layout_marginStart="14dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_rotate" />
-                          </LinearLayout>
-
-                          <ImageButton
-                              android:id="@+id/btn_play_pause"
-                              android:layout_width="48dp"
-                              android:layout_height="48dp"
-                              android:layout_centerInParent="true"
-                              android:background="@drawable/bg_vlc_circle"
-                              android:padding="11dp"
-                              android:scaleType="fitCenter"
-                              android:src="@drawable/ic_vlc_pause" />
-
-                          <LinearLayout
-                              android:layout_width="wrap_content"
-                              android:layout_height="match_parent"
-                              android:layout_alignParentEnd="true"
-                              android:gravity="center_vertical"
-                              android:orientation="horizontal">
-
-                              <ImageButton
-                                  android:id="@+id/btn_aspect"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_aspect" />
-
-                              <ImageButton
-                                  android:id="@+id/btn_lock"
-                                  android:layout_width="42dp"
-                                  android:layout_height="42dp"
-                                  android:layout_marginStart="14dp"
-                                  android:background="?attr/selectableItemBackgroundBorderless"
-                                  android:padding="9dp"
-                                  android:scaleType="fitCenter"
-                                  android:src="@drawable/ic_vlc_lock" />
-                          </LinearLayout>
-                      </RelativeLayout>
-                  </LinearLayout>
-
-              </RelativeLayout>
-
-          </RelativeLayout>
-          EOF
-
-          cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/app/VlcPlayerActivity.java
-
-      - name: 🔨 Build Obfuscated Release APK (R8)
-        working-directory: ./android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease
-
-      - name: 🚀 Copy Output APK
-        run: |
-          cp android/app/build/outputs/apk/release/app-release.apk ./jj-movies.apk
-
-      - name: 📤 Upload APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jj-movies-v${{ github.event.inputs.app_version || '1.0.0' }}
+          name: jj-movies-native-v${{ github.event.inputs.app_version || '2.0.0' }}
           path: ./jj-movies.apk
