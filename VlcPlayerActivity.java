@@ -4,24 +4,17 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.provider.Settings;
-import android.util.Base64;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -40,6 +33,9 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.jjmovies.app.security.NativeVault;
+import com.jjmovies.app.security.SecurityGuard;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.videolan.libvlc.LibVLC;
@@ -52,13 +48,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.NetworkInterface;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -69,17 +63,13 @@ import java.util.regex.Pattern;
 public class VlcPlayerActivity extends AppCompatActivity {
 
     public static final String EXTRA_VIDEO_URL = "video_url";
-    public static final String EXTRA_SAVER_URL = "saver_url";
     public static final String EXTRA_AUDIO_TRACKS_JSON = "audio_tracks_json";
     public static final String EXTRA_VIDEO_TITLE = "video_title";
     public static final String EXTRA_REFERER = "video_referer";
     public static final String EXTRA_USER_AGENT = "video_ua";
 
-    private static final String STREAM_DECODE_KEY = "JJ_TV_SECRET_2026_X9";
-
     private static final String DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
-    private static final String DEFAULT_REFERER = "https://jj-movies.pages.dev/";
 
     private static final String PREFS_NAME = "jj_vlc_prefs";
     private static final String KEY_SUB_SIZE = "sub_rel_fontsize";
@@ -136,7 +126,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String masterVideoUrl = "";
     private String activePlayUrl = "";
-    private String activeReferer = DEFAULT_REFERER;
+    private String activeReferer = "";
     private String activeUserAgent = DEFAULT_UA;
     private String movieDisplayTitle = "JJ Movies";
     private String resumePrefsKey = "";
@@ -263,91 +253,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     };
 
-    // ---------- Anti-Sniffer & Native URL Decoder ----------
-    private boolean isVpnOrProxyOrSnifferActive() {
-        try {
-            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Network activeNet = cm.getActiveNetwork();
-                if (activeNet != null) {
-                    NetworkCapabilities caps = cm.getNetworkCapabilities(activeNet);
-                    if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
-                }
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
-            if (nis != null) {
-                while (nis.hasMoreElements()) {
-                    NetworkInterface ni = nis.nextElement();
-                    if (ni != null && ni.isUp()) {
-                        String name = ni.getName() != null ? ni.getName().toLowerCase(Locale.US) : "";
-                        if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("pptp")) return true;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            String proxyHost = System.getProperty("http.proxyHost");
-            String httpsProxy = System.getProperty("https.proxyHost");
-            if ((proxyHost != null && !proxyHost.trim().isEmpty())
-                || (httpsProxy != null && !httpsProxy.trim().isEmpty())) return true;
-        } catch (Throwable ignored) {}
-
-        String[] snifferPkgs = {
-            "com.emanuelef.remote_capture",
-            "com.guoshi.httpcanary",
-            "com.guoshi.httpcanary.premium",
-            "app.greyshirts.sslcapture",
-            "com.reqable.android",
-            "com.minhui.networkcapture"
-        };
-        PackageManager pm = getPackageManager();
-        for (String pkg : snifferPkgs) {
-            try {
-                pm.getPackageInfo(pkg, 0);
-                return true;
-            } catch (Exception ignored) {}
-        }
-        return false;
-    }
-
-    private void killForSecurity() {
-        try {
-            if (mediaPlayer != null) {
-                mediaPlayer.stop();
-                mediaPlayer.release();
-                mediaPlayer = null;
-            }
-        } catch (Throwable ignored) {}
-        Toast.makeText(this, "Security Alert: Sniffer / VPN detected.", Toast.LENGTH_LONG).show();
-        finishAffinity();
-        Process.killProcess(Process.myPid());
-        System.exit(1);
-    }
-
-    private String decodeProtectedUrl(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (!s.startsWith("ENC:")) return s;
-        try {
-            byte[] cipher = Base64.decode(s.substring(4), Base64.DEFAULT);
-            byte[] keyBytes = STREAM_DECODE_KEY.getBytes(StandardCharsets.UTF_8);
-            byte[] out = new byte[cipher.length];
-            for (int i = 0; i < cipher.length; i++) {
-                out[i] = (byte) (cipher[i] ^ keyBytes[i % keyBytes.length]);
-            }
-            return new String(out, StandardCharsets.UTF_8).trim();
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
     private String normalizeStreamTarget(String input) {
-        String s = decodeProtectedUrl(input);
-        if (s.isEmpty()) return "";
+        String s = NativeVault.decodeStreamUrl(input);
+        if (s == null || s.trim().isEmpty()) return "";
+        s = s.trim();
         int qIdx = s.indexOf('?');
         String pathPart = qIdx >= 0 ? s.substring(0, qIdx) : s;
         String queryPart = qIdx >= 0 ? s.substring(qIdx) : "";
@@ -402,7 +311,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- External Audio Slave & Label Override Helpers ----------
     private void parseExternalAudioTracks(String jsonStr) {
         externalAudioTracks.clear();
         overrideAudioLabels.clear();
@@ -543,7 +451,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Safe Seek ----------
     private void safeSeekTo(long targetMs) {
         if (mediaPlayer == null) return;
         long total = mediaPlayer.getLength();
@@ -552,9 +459,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         if (activeExternalAudioIndex >= 0) {
             boolean wasPlaying = mediaPlayer.isPlaying();
-            if (wasPlaying) {
-                mediaPlayer.pause();
-            }
+            if (wasPlaying) mediaPlayer.pause();
             mediaPlayer.setTime(clamped, false);
             saveWatchPosition(clamped, total);
             if (wasPlaying) {
@@ -576,7 +481,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         safeSeekTo(mediaPlayer.getTime() + deltaMs);
     }
 
-    // ---------- Track Snapshot & Restore ----------
     private void captureTrackSelection(MediaPlayer.TrackDescription[] tracks, int activeId, boolean isAudio) {
         if (activeId == Integer.MIN_VALUE) return;
         if (activeId == -1) {
@@ -652,24 +556,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
         scheduleHideControls();
     }
 
-    // ---------- Quality (Direct HD/480p + HLS .m3u8 Variants) ----------
-    private void setupDirectQualities(String hdUrl, String saverUrl) {
+    private void setupPureHdQuality(String hdUrl) {
         qualityOptions.clear();
         if (!hdUrl.isEmpty()) {
-            qualityOptions.add(new QualityOption("Auto", "HD • Dolby", hdUrl, "", 1080, true, true));
-        }
-        if (!saverUrl.isEmpty() && !saverUrl.equals(hdUrl)) {
-            qualityOptions.add(new QualityOption("480p", "Data Saver", saverUrl, "", 480, false, true));
+            qualityOptions.add(new QualityOption("HD 5.1", "Original Quality", hdUrl, "", 1080, true, true));
         }
         selectedQualityIndex = 0;
-        activePlayUrl = qualityOptions.isEmpty() ? "" : qualityOptions.get(0).url;
+        activePlayUrl = hdUrl;
         if (btnQuality != null) {
-            if (qualityOptions.size() > 1) {
-                btnQuality.setText("⚙ " + qualityOptions.get(0).shortLabel);
-                btnQuality.setVisibility(View.VISIBLE);
-            } else {
-                btnQuality.setVisibility(View.GONE);
-            }
+            btnQuality.setVisibility(View.GONE);
         }
     }
 
@@ -814,24 +709,19 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         String rawName = nm.find() ? nm.group(1).trim() : "";
                         String lowName = rawName.toLowerCase(Locale.US);
 
+                        // Skip 480p / low data saver prints — keep HD (720p / 1080p / 4K) only
+                        if ((longSide > 0 && longSide < 1100 && shortSide < 650) || lowName.contains("480") || lowName.contains("360")) {
+                            continue;
+                        }
+
                         String shortLabel, subLabel;
                         int sortRank;
                         if (longSide >= 3200 || shortSide >= 1800 || lowName.contains("4k") || lowName.contains("2160")) {
                             shortLabel = "4K UHD"; subLabel = "2160p"; sortRank = 2160;
                         } else if (longSide >= 1600 || shortSide >= 960 || lowName.contains("1080")) {
                             shortLabel = "Full HD"; subLabel = "1080p"; sortRank = 1080;
-                        } else if (longSide >= 1100 || shortSide >= 650 || lowName.contains("720")) {
-                            shortLabel = "HD"; subLabel = "720p"; sortRank = 720;
-                        } else if (longSide >= 780 || shortSide >= 420 || lowName.contains("480")) {
-                            shortLabel = "SD"; subLabel = "480p"; sortRank = 480;
-                        } else if (longSide >= 580 || shortSide >= 300 || lowName.contains("360")) {
-                            shortLabel = "Data Saver"; subLabel = "360p"; sortRank = 360;
-                        } else if (longSide > 0) {
-                            shortLabel = "Low"; subLabel = "240p"; sortRank = 240;
                         } else {
-                            shortLabel = rawName.isEmpty() ? "SD" : rawName.replace("_", " ");
-                            subLabel = "Stream";
-                            sortRank = 100;
+                            shortLabel = "HD"; subLabel = "720p"; sortRank = 720;
                         }
 
                         if (seenLabels.contains(shortLabel)) continue;
@@ -846,7 +736,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 Collections.sort(parsed, (a, b) -> Integer.compare(b.height, a.height));
 
                 final List<QualityOption> finalList = new ArrayList<>();
-                finalList.add(new QualityOption("Auto", "Recommended", m3u8Url, "", 99999, true, false));
+                finalList.add(new QualityOption("Auto HD", "Best Quality", m3u8Url, "", 99999, true, false));
                 finalList.addAll(parsed);
 
                 runOnUiThread(() -> {
@@ -856,8 +746,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     qualityOptions.clear();
                     qualityOptions.addAll(finalList);
                     selectedQualityIndex = 0;
-                    if (btnQuality != null) {
-                        btnQuality.setText("⚙ Auto");
+                    if (btnQuality != null && qualityOptions.size() > 1) {
+                        btnQuality.setText("⚙ Auto HD");
                         btnQuality.setVisibility(View.VISIBLE);
                     }
                 });
@@ -869,7 +759,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void showQualitySelectorDialog() {
-        if (qualityOptions.isEmpty()) return;
+        if (qualityOptions.size() <= 1) return;
         handler.removeCallbacks(hideControlsRunnable);
 
         float density = getResources().getDisplayMetrics().density;
@@ -888,22 +778,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
         container.setPadding(pad, pad, pad, pad);
 
         TextView header = new TextView(this);
-        header.setText("Video Quality");
+        header.setText("HD Video Quality");
         header.setTextColor(Color.WHITE);
         header.setTextSize(16.5f);
         header.setTypeface(null, Typeface.BOLD);
         header.setPadding(Math.round(6 * density), Math.round(2 * density), Math.round(6 * density), Math.round(10 * density));
         container.addView(header);
 
-        View topDiv = new View(this);
-        topDiv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(1 * density)));
-        topDiv.setBackgroundColor(Color.parseColor("#2A3245"));
-        container.addView(topDiv);
-
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, Math.round(8 * density), 0, 0);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(container)
@@ -921,18 +805,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.bottomMargin = Math.round(4 * density);
-            row.setLayoutParams(rowLp);
             row.setPadding(itemPadH, itemPadV, itemPadH, itemPadV);
-
-            if (isSelected) {
-                GradientDrawable selBg = new GradientDrawable();
-                selBg.setColor(Color.parseColor("#2E3A2229"));
-                selBg.setCornerRadius(12 * density);
-                row.setBackground(selBg);
-            }
 
             TextView tvLeft = new TextView(this);
             tvLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -943,18 +816,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
             TextView tvBadge = new TextView(this);
             tvBadge.setText(opt.subLabel);
-            if (opt.isAuto) {
-                GradientDrawable pillBg = new GradientDrawable();
-                pillBg.setColor(Color.parseColor("#FF6B00"));
-                pillBg.setCornerRadius(12 * density);
-                tvBadge.setBackground(pillBg);
-                tvBadge.setTextColor(Color.WHITE);
-                tvBadge.setPadding(Math.round(10 * density), Math.round(3 * density), Math.round(10 * density), Math.round(3 * density));
-                tvBadge.setTextSize(11f);
-            } else {
-                tvBadge.setTextColor(isSelected ? Color.parseColor("#FF6B00") : Color.parseColor("#94A3B8"));
-                tvBadge.setTextSize(12f);
-            }
+            tvBadge.setTextColor(isSelected ? Color.parseColor("#FF6B00") : Color.parseColor("#94A3B8"));
+            tvBadge.setTextSize(12f);
             tvBadge.setTypeface(null, Typeface.BOLD);
 
             row.addView(tvLeft);
@@ -979,27 +842,21 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         scroll.addView(list);
         container.addView(scroll);
-
         dialog.show();
         Window win = dialog.getWindow();
         if (win != null) {
             win.setBackgroundDrawableResource(android.R.color.transparent);
             WindowManager.LayoutParams wlp = win.getAttributes();
             wlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            wlp.width = Math.round(330 * density);
+            wlp.width = Math.round(310 * density);
             wlp.x = Math.round(18 * density);
-            wlp.dimAmount = 0.25f;
             win.setAttributes(wlp);
         }
     }
 
-    // ---------- Smart Track Language Detection + Zero Re-upload Override ----------
     private String matchLanguageKeyword(String text) {
         if (text == null || text.isEmpty()) return "";
-        String clean = text.toLowerCase(Locale.US)
-                .replace('_', ' ')
-                .replace('.', ' ')
-                .replace('-', ' ');
+        String clean = text.toLowerCase(Locale.US).replace('_', ' ').replace('.', ' ').replace('-', ' ');
         String[][] patterns = {
             {"\\b(telugu|tel)\\b", "Telugu"},
             {"\\b(tamil|tam)\\b", "Tamil"},
@@ -1024,21 +881,17 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private String detectTrackLanguage(String raw) {
         if (raw == null || raw.isEmpty()) return "";
-
         Matcher explicitLang = Pattern.compile("language\\s*[:=-]\\s*([a-zA-Z]+)", Pattern.CASE_INSENSITIVE).matcher(raw);
         if (explicitLang.find()) {
             String lang = matchLanguageKeyword(explicitLang.group(1));
             if (!lang.isEmpty()) return lang;
         }
-
         Matcher endBracket = Pattern.compile("\\[([^\\[\\]+&,/]+)\\]\\s*$").matcher(raw);
         if (endBracket.find()) {
             String lang = matchLanguageKeyword(endBracket.group(1));
             if (!lang.isEmpty()) return lang;
         }
-
-        String stripped = raw
-                .replaceAll("\\[[^\\[\\]]*[+&/,][^\\[\\]]*\\]", " ")
+        String stripped = raw.replaceAll("\\[[^\\[\\]]*[+&/,][^\\[\\]]*\\]", " ")
                 .replaceAll("\\([^()]*[+&/,][^()]*\\)", " ");
         return matchLanguageKeyword(stripped);
     }
@@ -1071,9 +924,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             String custom = overrideAudioLabels.get(fallbackNum - 1);
             if (custom != null && !custom.isEmpty() && !"-".equals(custom)) {
                 String ch = detectChannelBadge(raw);
-                if (ch.isEmpty() || custom.contains("(")) {
-                    return custom;
-                }
+                if (ch.isEmpty() || custom.contains("(")) return custom;
                 return custom + " (" + ch + ")";
             }
         }
@@ -1087,7 +938,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return ch.isEmpty() ? base : (base + " (" + ch + ")");
     }
 
-    // ---------- UI Helpers ----------
     private void hideSystemUi() {
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -1358,7 +1208,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
     }
 
-    // ---------- LibVLC Engine ----------
     private boolean ensureVlcEngine(boolean forceRecreate) {
         try {
             if (forceRecreate) {
@@ -1463,10 +1312,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void playMediaFast(long resumePositionMs, int restoreAudioId, int restoreSpuId, boolean forceRecreateEngine) {
-        if (isVpnOrProxyOrSnifferActive()) {
-            killForSecurity();
-            return;
-        }
+        if (!SecurityGuard.enforceOrKill(this)) return;
         try {
             if (!ensureVlcEngine(forceRecreateEngine)) {
                 finish();
@@ -1501,7 +1347,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             mediaPlayer.setMedia(media);
             media.release();
 
-            showBrandOverlay(resumePositionMs > 2000L ? ("Resuming " + formatTime(resumePositionMs) + "...") : "Loading...", false);
+            showBrandOverlay(resumePositionMs > 2000L ? ("Resuming " + formatTime(resumePositionMs) + "...") : "Loading HD...", false);
             mediaPlayer.play();
         } catch (Throwable t) {
             Toast.makeText(this, "Stream Play Error: " + t.getMessage(), Toast.LENGTH_LONG).show();
@@ -1512,26 +1358,23 @@ public class VlcPlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (isVpnOrProxyOrSnifferActive()) {
-            killForSecurity();
-            return;
-        }
+        if (!SecurityGuard.enforceOrKill(this)) return;
+
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         hideSystemUi();
         setContentView(R.layout.activity_vlc_player);
 
         String hdUrl = normalizeStreamTarget(getIntent().getStringExtra(EXTRA_VIDEO_URL));
-        String saverUrl = normalizeStreamTarget(getIntent().getStringExtra(EXTRA_SAVER_URL));
         String audioJson = getIntent().getStringExtra(EXTRA_AUDIO_TRACKS_JSON);
         String videoTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
         String refExtra = getIntent().getStringExtra(EXTRA_REFERER);
         String uaExtra = getIntent().getStringExtra(EXTRA_USER_AGENT);
 
-        if (refExtra != null && !refExtra.trim().isEmpty()) activeReferer = refExtra.trim();
+        activeReferer = (refExtra != null && !refExtra.trim().isEmpty()) ? refExtra.trim() : (NativeVault.getOriginHeader() + "/");
         if (uaExtra != null && !uaExtra.trim().isEmpty()) activeUserAgent = uaExtra.trim();
 
-        if (hdUrl.isEmpty() && saverUrl.isEmpty()) {
+        if (hdUrl.isEmpty()) {
             Toast.makeText(this, "Invalid video URL", Toast.LENGTH_SHORT).show();
             finish();
             return;
@@ -1540,7 +1383,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             movieDisplayTitle = videoTitle.trim();
         }
         resumePrefsKey = buildResumeKey(movieDisplayTitle);
-        masterVideoUrl = !hdUrl.isEmpty() ? hdUrl : saverUrl;
+        masterVideoUrl = hdUrl;
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         currentSubFontSize = prefs.getInt(KEY_SUB_SIZE, 16);
@@ -1572,7 +1415,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         if (tvTitle != null) tvTitle.setText(movieDisplayTitle);
 
-        setupDirectQualities(hdUrl, saverUrl);
+        setupPureHdQuality(hdUrl);
         parseExternalAudioTracks(audioJson);
         loadHlsQualitiesAsync(masterVideoUrl);
 
@@ -1740,7 +1583,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Side-by-Side Audio (+ On-Demand Extra Audio) & Subtitles Dialog ----------
     private void showSideBySideTracksDialog() {
         if (mediaPlayer == null) return;
         handler.removeCallbacks(hideControlsRunnable);
@@ -1771,14 +1613,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 })
                 .create();
 
-        // Left Column: Audio
         LinearLayout leftCol = new LinearLayout(this);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         leftCol.setPadding(0, 0, Math.round(8 * density), 0);
 
         TextView audioHeader = new TextView(this);
-        audioHeader.setText("Audio");
+        audioHeader.setText("Audio Languages (5.1)");
         audioHeader.setTextColor(Color.WHITE);
         audioHeader.setTextSize(15f);
         audioHeader.setTypeface(null, Typeface.BOLD);
@@ -1847,7 +1688,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         divider.setLayoutParams(new LinearLayout.LayoutParams(Math.round(1 * density), ViewGroup.LayoutParams.MATCH_PARENT));
         divider.setBackgroundColor(Color.parseColor("#2A2F3D"));
 
-        // Right Column: Subtitles + Size Slider
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
         rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1938,8 +1778,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar sb) {
+            @Override public void onStopTrackingTouch(SeekBar sb) {
                 int idx = sb.getProgress();
                 int newSize = SUB_SIZE_VALUES[idx];
                 if (currentSubFontSize != newSize) {
@@ -2023,10 +1862,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (isVpnOrProxyOrSnifferActive()) {
-            killForSecurity();
-            return;
-        }
+        if (!SecurityGuard.enforceOrKill(this)) return;
         hideSystemUi();
         ensureMusicAudioHealthy();
         if (isActivityFinished) return;
