@@ -1,5 +1,6 @@
 const ALLOWED_ORIGINS = [
   "https://jj-movies.pages.dev",
+  "https://jjmovies.dpdns.org",
   "http://localhost",
   "https://localhost",
   "capacitor://localhost"
