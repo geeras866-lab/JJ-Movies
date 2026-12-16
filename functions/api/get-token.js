@@ -5,6 +5,8 @@ const ALLOWED_ORIGINS = [
   "capacitor://localhost"
 ];
 
+const TV_STREAM_SECRET = "JJ_TV_SECRET_2026_X9";
+
 // Fast in-isolate edge caches (cleared automatically on expiry)
 let workerUrlCache = { url: "", exp: 0 };
 const streamPathCache = new Map();
@@ -19,6 +21,20 @@ function trimMap(map) {
   if (map.size <= MAX_CACHE_ENTRIES) return;
   const firstKey = map.keys().next().value;
   if (firstKey !== undefined) map.delete(firstKey);
+}
+
+function encodeForJjTv(plainUrl) {
+  const raw = String(plainUrl || "").trim();
+  if (!raw) return "";
+  const bytes = new TextEncoder().encode(raw);
+  const keyBytes = new TextEncoder().encode(TV_STREAM_SECRET);
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    out[i] = bytes[i] ^ keyBytes[i % keyBytes.length];
+  }
+  let bin = "";
+  for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+  return "ENC:" + btoa(bin);
 }
 
 function isAllowedOriginOrReferer(request) {
@@ -182,7 +198,6 @@ function parseExtraAudioData(rawVal) {
   let overrideLabels = [];
 
   for (const line of lines) {
-    // Full-line override: "LABELS=Telugu, Hindi, Malayalam, Kannada"
     const hasLinkAfterPipe = line.includes("|") && /\|[^|]*(?:\/|https?:\/\/|=)/i.test(line);
     if (!hasLinkAfterPipe) {
       const labelMatch = line.match(/^(?:labels|audio_labels|tracks|names)\s*[:=]\s*(.+)$/i);
@@ -200,7 +215,6 @@ function parseExtraAudioData(rawVal) {
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
 
-      // Inline override: "LABELS=Telugu, Hindi, Malayalam, Kannada | Tamil=b2_1/..."
       const inlineLabelMatch = seg.match(/^(?:labels|audio_labels|tracks|names)\s*[:=]\s*(.+)$/i);
       if (inlineLabelMatch) {
         const parsed = inlineLabelMatch[1]
@@ -211,7 +225,6 @@ function parseExtraAudioData(rawVal) {
         continue;
       }
 
-      // Support "Tamil | b2_1/path.eac3"
       if (
         i + 1 < segments.length &&
         seg.length <= 28 &&
@@ -225,7 +238,6 @@ function parseExtraAudioData(rawVal) {
         continue;
       }
 
-      // Support "Tamil=b2_1/path.eac3"
       const eq = seg.indexOf("=");
       if (eq > 0 && eq < 32 && !seg.slice(0, eq).includes("/") && !seg.slice(0, eq).includes(":")) {
         const lbl = seg.slice(0, eq).trim();
@@ -239,7 +251,6 @@ function parseExtraAudioData(rawVal) {
         continue;
       }
 
-      // Support "Tamil: b2_1/path.eac3"
       const colonMatch = seg.match(/^([a-zA-Z0-9 .()+_-]{2,28})\s*:\s*((?:https?:\/\/|b2_|[a-zA-Z0-9_-]+\/).+)$/i);
       if (colonMatch && !/^https?$/i.test(colonMatch[1].trim())) {
         items.push({
@@ -249,7 +260,6 @@ function parseExtraAudioData(rawVal) {
         continue;
       }
 
-      // Plain B2 path or URL -> auto-detect language from filename
       if (seg) {
         items.push({
           label: detectAudioLabelFromPath(seg, items.length),
@@ -446,6 +456,7 @@ export async function onRequestGet(context) {
   const episodeId = String(url.searchParams.get("episode_id") || "").trim();
   const server = String(url.searchParams.get("server") || "1").trim().toLowerCase();
   const part = String(url.searchParams.get("part") || "1").trim();
+  const isEnc = url.searchParams.get("enc") === "1";
 
   if (!id && !episodeId) {
     return new Response(JSON.stringify({ error: "Forbidden" }), {
@@ -478,7 +489,10 @@ export async function onRequestGet(context) {
       entries.map(async (item) => {
         const res = await signSingleMediaFile(item.raw, workerUrl, secret, clientIp);
         if (!res.ok || !res.url) return null;
-        return { label: item.label, url: res.url };
+        return {
+          label: item.label,
+          url: isEnc ? encodeForJjTv(res.url) : res.url
+        };
       })
     );
 
@@ -514,9 +528,13 @@ export async function onRequestGet(context) {
     });
   }
 
+  const finalUrl = (isEnc && signed.type !== "external")
+    ? encodeForJjTv(signed.url)
+    : signed.url;
+
   const payload = signed.type === "external"
-    ? { url: signed.url, type: "external" }
-    : { url: signed.url, expiresAt: signed.expiresAt };
+    ? { url: finalUrl, type: "external" }
+    : { url: finalUrl, expiresAt: signed.expiresAt };
 
   return new Response(JSON.stringify(payload), {
     status: 200,
