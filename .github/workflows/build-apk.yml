@@ -1,4 +1,4 @@
-name: Build JJ Movies Android APK
+name: Build JJ Movies Android APK (Anti-Sniffer)
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
       version_code:
         description: 'Android Version Code (Integer: 1, 2, 3...)'
         required: true
-        default: '2'
+        default: '3'
 
 jobs:
   build-apk:
@@ -57,16 +57,28 @@ jobs:
           npx cap init "JJ Movies" "com.jjmovies.app" --web-dir www
           npx cap add android
 
-      - name: 🔧 Configure Native LibVLC Bridge, Embed Sniffer & Security
+      - name: 🔧 Configure Native LibVLC Bridge, Embed Sniffer & Anti-Sniffer Security
         env:
           VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
-          VER_CODE: ${{ github.event.inputs.version_code || '2' }}
+          VER_CODE: ${{ github.event.inputs.version_code || '3' }}
         run: |
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/network_security_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <network-security-config>
+              <base-config cleartextTrafficPermitted="false">
+                  <trust-anchors>
+                      <certificates src="system" />
+                  </trust-anchors>
+              </base-config>
+          </network-security-config>
+          EOF
+
           python3 - << 'PYEOF'
           import os, re
           p = "android/app/build.gradle"
           s = open(p, encoding="utf-8").read()
-          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "2")}', s, count=1)
+          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "3")}', s, count=1)
           s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
@@ -87,7 +99,8 @@ jobs:
                   new_tag = tag.replace("<application", f'<application {attr}="{val}"', 1)
               return xml_str[:m.start()] + new_tag + xml_str[m.end():]
 
-          s = set_app_attr(s, "android:usesCleartextTraffic", "true")
+          s = set_app_attr(s, "android:usesCleartextTraffic", "false")
+          s = set_app_attr(s, "android:networkSecurityConfig", "@xml/network_security_config")
           s = set_app_attr(s, "android:hardwareAccelerated", "true")
           s = set_app_attr(s, "android:allowBackup", "false")
           s = re.sub(
@@ -95,6 +108,12 @@ jobs:
               'android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
               s
           )
+          if "ACCESS_NETWORK_STATE" not in s:
+              s = s.replace(
+                  "</manifest>",
+                  '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
+                  '</manifest>'
+              )
           ET.fromstring(s)
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
@@ -102,13 +121,21 @@ jobs:
           cat << 'EOF' > android/app/src/main/java/com/jjmovies/app/MainActivity.java
           package com.jjmovies.app;
 
+          import android.content.Context;
           import android.content.Intent;
           import android.content.pm.ActivityInfo;
+          import android.content.pm.ApplicationInfo;
           import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
           import android.graphics.Color;
           import android.graphics.drawable.ColorDrawable;
+          import android.net.ConnectivityManager;
+          import android.net.Network;
+          import android.net.NetworkCapabilities;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Debug;
+          import android.os.Process;
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
@@ -116,16 +143,147 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
+          import android.webkit.WebStorage;
           import android.webkit.WebView;
           import android.widget.FrameLayout;
+          import android.widget.Toast;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
+          import java.io.File;
+          import java.net.NetworkInterface;
+          import java.util.Enumeration;
+          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
 
               private View customView;
               private WebChromeClient.CustomViewCallback customViewCallback;
               private FrameLayout fullscreenContainer;
+
+              private boolean isEmulatorOrPc() {
+                  String fp = (Build.FINGERPRINT != null ? Build.FINGERPRINT : "").toLowerCase(Locale.US);
+                  String model = (Build.MODEL != null ? Build.MODEL : "").toLowerCase(Locale.US);
+                  String manuf = (Build.MANUFACTURER != null ? Build.MANUFACTURER : "").toLowerCase(Locale.US);
+                  String brand = (Build.BRAND != null ? Build.BRAND : "").toLowerCase(Locale.US);
+                  String device = (Build.DEVICE != null ? Build.DEVICE : "").toLowerCase(Locale.US);
+                  String product = (Build.PRODUCT != null ? Build.PRODUCT : "").toLowerCase(Locale.US);
+                  String hw = (Build.HARDWARE != null ? Build.HARDWARE : "").toLowerCase(Locale.US);
+
+                  if (fp.contains("generic") || fp.contains("vbox") || fp.contains("emulator")) return true;
+                  if (model.contains("google_sdk") || model.contains("emulator") || model.contains("android sdk built for")
+                      || model.contains("bluestacks") || model.contains("nox") || model.contains("ldplayer")
+                      || model.contains("memu") || model.contains("droid4x") || model.contains("genymotion")) return true;
+                  if (manuf.contains("genymotion") || manuf.contains("bluestacks") || manuf.contains("bignox")
+                      || manuf.contains("microvirt") || manuf.contains("ldmnq")) return true;
+                  if (hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox86") || hw.contains("nox") || hw.contains("ttvm")) return true;
+                  if (product.contains("sdk_gphone") || product.contains("google_sdk") || product.contains("sdk_x86")
+                      || product.contains("vbox86p") || product.contains("emulator") || product.contains("simulator")) return true;
+                  if (brand.startsWith("generic") && device.startsWith("generic")) return true;
+
+                  String[] qemuFiles = {
+                      "/dev/socket/qemud", "/dev/qemu_pipe", "/system/lib/libc_malloc_debug_qemu.so",
+                      "/sys/qemu_trace", "/system/bin/qemu-props", "/dev/bst_gps", "/dev/bst_ime"
+                  };
+                  for (String path : qemuFiles) {
+                      if (new File(path).exists()) return true;
+                  }
+                  return false;
+              }
+
+              private boolean isVpnOrProxyOrSnifferActive() {
+                  try {
+                      ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                      if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          Network activeNet = cm.getActiveNetwork();
+                          if (activeNet != null) {
+                              NetworkCapabilities caps = cm.getNetworkCapabilities(activeNet);
+                              if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                                  return true;
+                              }
+                          }
+                      }
+                  } catch (Throwable ignored) {}
+
+                  try {
+                      Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+                      if (nis != null) {
+                          while (nis.hasMoreElements()) {
+                              NetworkInterface ni = nis.nextElement();
+                              if (ni != null && ni.isUp()) {
+                                  String name = ni.getName() != null ? ni.getName().toLowerCase(Locale.US) : "";
+                                  if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("pptp")) {
+                                      return true;
+                                  }
+                              }
+                          }
+                      }
+                  } catch (Throwable ignored) {}
+
+                  try {
+                      String proxyHost = System.getProperty("http.proxyHost");
+                      String httpsProxy = System.getProperty("https.proxyHost");
+                      if ((proxyHost != null && !proxyHost.trim().isEmpty())
+                          || (httpsProxy != null && !httpsProxy.trim().isEmpty())) {
+                          return true;
+                      }
+                  } catch (Throwable ignored) {}
+
+                  String[] snifferPkgs = {
+                      "com.emanuelef.remote_capture",
+                      "com.guoshi.httpcanary",
+                      "com.guoshi.httpcanary.premium",
+                      "app.greyshirts.sslcapture",
+                      "com.reqable.android",
+                      "com.minhui.networkcapture"
+                  };
+                  PackageManager pm = getPackageManager();
+                  for (String pkg : snifferPkgs) {
+                      try {
+                          pm.getPackageInfo(pkg, 0);
+                          return true;
+                      } catch (Exception ignored) {}
+                  }
+                  return false;
+              }
+
+              private boolean isDebuggerOrInspectAttached() {
+                  if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) return true;
+                  try {
+                      if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return true;
+                  } catch (Exception ignored) {}
+                  return false;
+              }
+
+              private void triggerCorruptAndKill(String reason) {
+                  try {
+                      CookieManager.getInstance().removeAllCookies(null);
+                      WebStorage.getInstance().deleteAllData();
+                  } catch (Exception ignored) {}
+                  try {
+                      if (getBridge() != null && getBridge().getWebView() != null) {
+                          WebView wv = getBridge().getWebView();
+                          wv.clearCache(true);
+                          wv.loadUrl("about:blank");
+                          wv.destroy();
+                      }
+                  } catch (Exception ignored) {}
+                  Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
+                  finishAffinity();
+                  Process.killProcess(Process.myPid());
+                  System.exit(1);
+              }
+
+              private boolean checkSecurityOrKill() {
+                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached()) {
+                      triggerCorruptAndKill("App package corrupted. Unsupported environment.");
+                      return false;
+                  }
+                  if (isVpnOrProxyOrSnifferActive()) {
+                      triggerCorruptAndKill("Security Alert: Sniffer / VPN / Proxy detected.");
+                      return false;
+                  }
+                  return true;
+              }
 
               private void hideSystemUi() {
                   getWindow().getDecorView().setSystemUiVisibility(
@@ -159,6 +317,8 @@ jobs:
                   super.onCreate(savedInstanceState);
                   WebView.setWebContentsDebuggingEnabled(false);
 
+                  if (!checkSecurityOrKill()) return;
+
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0B0D14")));
                   getWindow().setStatusBarColor(Color.parseColor("#0B0D14"));
@@ -184,7 +344,7 @@ jobs:
                   ws.setJavaScriptEnabled(true);
                   ws.setDomStorageEnabled(true);
                   ws.setDatabaseEnabled(true);
-                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
                   ws.setSupportMultipleWindows(false);
                   ws.setJavaScriptCanOpenWindowsAutomatically(false);
 
@@ -211,6 +371,7 @@ jobs:
                       @JavascriptInterface
                       public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
                           runOnUiThread(() -> {
+                              if (!checkSecurityOrKill()) return;
                               String safeHd = hdUrl != null ? hdUrl.trim() : "";
                               String safeSaver = saverUrl != null ? saverUrl.trim() : "";
                               String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
@@ -227,6 +388,7 @@ jobs:
                       public void playEmbedInVlc(String embedUrl, String title) {
                           if (embedUrl == null || embedUrl.trim().isEmpty()) return;
                           runOnUiThread(() -> {
+                              if (!checkSecurityOrKill()) return;
                               Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
                               intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
                               intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies");
@@ -293,6 +455,7 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
+                  if (!checkSecurityOrKill()) return;
                   hideSystemUi();
                   try {
                       if (getBridge() != null && getBridge().getWebView() != null) {
@@ -495,7 +658,7 @@ jobs:
                   ws.setDomStorageEnabled(true);
                   ws.setDatabaseEnabled(true);
                   ws.setMediaPlaybackRequiresUserGesture(false);
-                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
                   ws.setSupportMultipleWindows(false);
                   ws.setJavaScriptCanOpenWindowsAutomatically(false);
                   ws.setUserAgentString(SNIFFER_UA);
