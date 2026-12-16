@@ -529,7 +529,7 @@ export async function onRequestGet(context) {
     });
   }
 
-  const finalUrl = (isEnc && signed.type !== "external")
+  const finalUrl = isEnc
     ? encodeForJjTv(signed.url)
     : signed.url;
 
