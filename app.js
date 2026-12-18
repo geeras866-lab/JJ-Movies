@@ -341,11 +341,8 @@
     else if (/\b(2 ?0|stereo)\b/.test(combined)) ch = "2.0";
 
     if (langs.length) {
-      var label = langs.length > 2 ? (langs[0] + " + " + langs[1] + " + Multi") : langs.join(" + ");
-      return ch ? (label + " • " + ch) : label;
-    }
-    if (/\b(dual|multi)\b/.test(combined)) {
-      return ch ? ("Multi Audio • " + ch) : "Multi Audio";
+      var label = langs.join(" + ");
+      return ch ? (label + " (" + ch + ")") : label;
     }
     return ch;
   }
@@ -355,6 +352,9 @@
     var detectedQuality = detectQualityFromSourceNames(sources);
     var detectedAudio = detectAudioFromSourceNames(sources);
     var isLowPrint = detectedQuality === "CAM RIP" || detectedQuality === "HDTS" || detectedQuality === "HDTC" || detectedQuality === "PRE-DVD";
+    if (!detectedAudio && !isLowPrint && movie && movie.audioBadge) {
+      detectedAudio = String(movie.audioBadge).trim();
+    }
     var cardBadge = detectedQuality || (isSeries(movie) ? "SERIES" : "HD");
     var highlightParts = [];
     if (detectedQuality) highlightParts.push(detectedQuality);
