@@ -3,7 +3,7 @@
 
   var API_BASE = "./api";
   var TELEGRAM_BOT_USERNAME = "jj_files_bot";
-  var MOVIES_CACHE_KEY = "jj_movies_cache_v7";
+  var MOVIES_CACHE_KEY = "jj_movies_cache_v8";
   var WATCHLIST_KEY = "jj_watchlist_v1";
   var RATED_KEY = "jj_rated_v1";
 
@@ -349,12 +349,11 @@
 
   function getPrintInfo(movie, extraVersions) {
     var sources = collectMovieSourceNames(movie, extraVersions);
-    var detectedQuality = detectQualityFromSourceNames(sources);
-    var detectedAudio = detectAudioFromSourceNames(sources);
-    var isLowPrint = detectedQuality === "CAM RIP" || detectedQuality === "HDTS" || detectedQuality === "HDTC" || detectedQuality === "PRE-DVD";
-    if (!detectedAudio && !isLowPrint && movie && movie.audioBadge) {
-      detectedAudio = String(movie.audioBadge).trim();
-    }
+    var serverPrint = (movie && movie.printQuality) ? String(movie.printQuality).trim().toUpperCase() : "";
+    var detectedQuality = serverPrint || detectQualityFromSourceNames(sources);
+    var serverAudio = (movie && movie.audioBadge) ? String(movie.audioBadge).trim() : "";
+    var detectedAudio = serverAudio || detectAudioFromSourceNames(sources);
+    var isLowPrint = detectedQuality === "CAM RIP" || detectedQuality === "CAM" || detectedQuality === "HDTS" || detectedQuality === "HDTC" || detectedQuality === "PRE-DVD";
     var cardBadge = detectedQuality || (isSeries(movie) ? "SERIES" : "HD");
     var highlightParts = [];
     if (detectedQuality) highlightParts.push(detectedQuality);
