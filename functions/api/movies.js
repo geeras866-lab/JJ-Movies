@@ -7,28 +7,125 @@ function isPrivateStreamRef(rawUrl) {
   return false;
 }
 
-function detectPrintQualityFromRow(row) {
-  const text = [
-    row.audio_badge,
-    row.pin_label,
-    row.stream_url_1,
-    row.stream_url_2,
-    row.title,
-    row.description
-  ]
+function extractFileNameFromRef(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.startsWith("ENC:") || s.toLowerCase() === "stream/hd") return "";
+  return s
+    .split("|")
+    .map((part) => {
+      let seg = part.trim();
+      if (!seg) return "";
+      try {
+        if (/^https?:\/\//i.test(seg)) {
+          const u = new URL(seg);
+          const qFile = u.searchParams.get("file") || u.searchParams.get("filename") || u.searchParams.get("name") || "";
+          if (qFile) return decodeURIComponent(qFile);
+          seg = decodeURIComponent(u.pathname || "");
+        } else {
+          seg = decodeURIComponent(seg);
+        }
+      } catch (_) {}
+      const clean = seg.split("?")[0];
+      const last = clean.split("/").filter(Boolean).pop() || "";
+      return last.toLowerCase() === "hd" ? "" : last;
+    })
     .filter(Boolean)
     .join(" ");
+}
 
-  if (/\b(hd[\s._-]*cam|cam[\s._-]*rip|cam)\b/i.test(text)) {
-    return "CAM";
-  }
-  if (/\b(hdtc|hdts|v2[\s._-]*hdtc|telesync|telecine|ts[\s._-]*rip)\b/i.test(text)) {
-    return "HDTC";
-  }
-  if (/\b(pre[\s._-]*dvd|predvd|dvd[\s._-]*scr|dvd[\s._-]*rip|theater[\s._-]*print|theatre[\s._-]*print|hq[\s._-]*s[\s._-]*print|s[\s._-]*print)\b/i.test(text)) {
-    return "PRE-DVD";
-  }
+function extractExtraAudioLabels(rawExtraAudio) {
+  const s = String(rawExtraAudio || "").trim();
+  if (!s) return "";
+  return s
+    .split(/[|\n]+/)
+    .map((entry) => {
+      const e = entry.trim();
+      if (!e) return "";
+      const eq = e.indexOf("=");
+      if (eq > 0 && eq < 32) {
+        const label = e.slice(0, eq).trim();
+        const target = extractFileNameFromRef(e.slice(eq + 1).trim());
+        return (label + " " + target).trim();
+      }
+      return extractFileNameFromRef(e);
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
+function detectPrintQualityFromRow(row) {
+  const text = [
+    row.file_name,
+    extractFileNameFromRef(row.stream_url_1),
+    extractFileNameFromRef(row.stream_url_2)
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .replace(/[._\-+/]+/g, " ");
+
+  if (!text.trim()) return "";
+
+  if (/\b(hd ?cam|hq ?cam|t ?cam|cam ?rip|cam ?print|cam)\b/.test(text)) return "CAM RIP";
+  if (/\b(hd ?ts|hq ?ts|hdts|telesync|ts ?rip)\b/.test(text)) return "HDTS";
+  if (/\b(hd ?tc|hq ?tc|hdtc|telecine|tc ?rip)\b/.test(text)) return "HDTC";
+  if (/\b(pre ?dvd|predvd|dvd ?scr|dvd ?rip|screener|s ?print|theater ?print|theatre ?print)\b/.test(text)) return "PRE-DVD";
+  if (/\b(blu ?ray|bluray|bdrip|brrip|remux)\b/.test(text)) return "BLURAY";
+  if (/\b(web ?dl|webdl|web ?rip|webrip)\b/.test(text)) return "WEB-DL";
+  if (/\b(hd ?rip|hdrip)\b/.test(text)) return "HD RIP";
+  if (/\b(2160p|4k|uhd)\b/.test(text)) return "4K";
+  if (/\b(1080p|720p|full ?hd|hd)\b/.test(text)) return "HD";
   return "";
+}
+
+function detectAudioFromRow(row) {
+  const text = [
+    row.file_name,
+    extractFileNameFromRef(row.stream_url_1),
+    extractFileNameFromRef(row.stream_url_2),
+    extractExtraAudioLabels(row.extra_audio)
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .replace(/[._\-+/]+/g, " ");
+
+  if (!text.trim()) return "";
+
+  const langPatterns = [
+    [/\b(telugu|tel)\b/, "Telugu"],
+    [/\b(tamil|tam)\b/, "Tamil"],
+    [/\b(hindi|hin)\b/, "Hindi"],
+    [/\b(malayalam|mal)\b/, "Malayalam"],
+    [/\b(kannada|kan)\b/, "Kannada"],
+    [/\b(english|eng)\b/, "English"],
+    [/\b(japanese|jpn|jap)\b/, "Japanese"],
+    [/\b(korean|kor)\b/, "Korean"]
+  ];
+
+  const langs = [];
+  for (const [re, name] of langPatterns) {
+    if (re.test(text) && !langs.includes(name)) {
+      langs.push(name);
+    }
+  }
+
+  let codec = "";
+  if (/\b(atmos|joc)\b/.test(text)) codec = "Dolby Atmos";
+  else if (/\b(truehd)\b/.test(text)) codec = "TrueHD";
+  else if (/\b(dts ?hd)\b/.test(text)) codec = "DTS-HD";
+  else if (/\b(dts)\b/.test(text)) codec = "DTS";
+  else if (/\b(7 ?1)\b/.test(text)) codec = "7.1";
+  else if (/\b(dd\+ ?5 ?1|ddp ?5 ?1|eac3)\b/.test(text)) codec = "DD+ 5.1";
+  else if (/\b(dd ?5 ?1|ac3|5 ?1|dolby)\b/.test(text)) codec = "Dolby 5.1";
+  else if (/\b(aac)\b/.test(text)) codec = "AAC";
+  else if (/\b(2 ?0|stereo)\b/.test(text)) codec = "2.0";
+
+  if (langs.length) {
+    const langStr = langs.join(" + ");
+    return codec ? `${langStr} (${codec})` : langStr;
+  }
+  return codec;
 }
 
 function sanitizeStreamList(rows) {
@@ -37,10 +134,15 @@ function sanitizeStreamList(rows) {
     if (!row || typeof row !== "object") return row;
     const copy = { ...row };
 
-    // Detect Pre-DVD / HDTC / CAM on server BEFORE hiding real B2 filename
+    // Detect exact Print Quality & Audio Languages on server BEFORE hiding real B2 filename
     const detectedPrint = detectPrintQualityFromRow(copy);
     if (detectedPrint) {
       copy.print_quality = detectedPrint;
+    }
+
+    const detectedAudio = detectAudioFromRow(copy);
+    if (detectedAudio) {
+      copy.audio_badge = detectedAudio;
     }
 
     if (copy.stream_url_1 && isPrivateStreamRef(copy.stream_url_1)) {
