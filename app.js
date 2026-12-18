@@ -284,15 +284,7 @@
       if (dual.saver) names.push(extractMediaSourceName("", dual.saver));
       if (movie.stream2) names.push(extractMediaSourceName("", movie.stream2));
     }
-    if (Array.isArray(extraVersions)) {
-      extraVersions.forEach(function (v) {
-        if (!v) return;
-        if (v.file_name) names.push(String(v.file_name));
-        if (v.viewing_url) names.push(extractMediaSourceName("", v.viewing_url));
-        if (v.quality) names.push(String(v.quality));
-        if (v.audio_language) names.push(String(v.audio_language));
-      });
-    }
+    // Telegram versions ignored for movie quality/audio badges
     return names.filter(Boolean);
   }
 
