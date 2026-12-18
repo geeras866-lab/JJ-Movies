@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d14">
   <title>JJ Movies | Premium OTT</title>
-  <link rel="stylesheet" href="style.css?v=20">
-  <link rel="stylesheet" href="tv.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="tv.css?v=21">
 </head>
 <body>
   <!-- JJ Movies Brand Splash Screen -->
@@ -284,25 +284,31 @@
     </div>
   </div>
 
-  <script src="app.js?v=20"></script>
-  <script src="tv.js?v=20"></script>
+  <script src="app.js?v=21"></script>
+  <script src="tv.js?v=21"></script>
   <script>
     function filterByCustomCategory(category, btnElement) {
+      var target = String(category || "all").trim();
+      var targetKey = target.toLowerCase();
+
       document.querySelectorAll('#categoryMenu .menu-btn').forEach(function(btn) {
-        btn.classList.remove('active');
+        var bKey = String(btn.textContent || "").trim().toLowerCase();
+        var isMatch = (targetKey === "all" && bKey === "all") || (targetKey !== "all" && bKey === targetKey);
+        btn.classList.toggle('active', isMatch);
       });
-      if (btnElement) btnElement.classList.add('active');
 
       var genreSelect = document.getElementById('genreFilter');
       if (genreSelect) {
-        var option = genreSelect.querySelector('option[value="' + category + '"]');
-        if (!option && category !== 'all') {
+        var option = Array.from(genreSelect.options).find(function(opt) {
+          return String(opt.value || "").trim().toLowerCase() === targetKey;
+        });
+        if (!option && targetKey !== 'all') {
           option = document.createElement('option');
-          option.value = category;
-          option.textContent = category;
+          option.value = targetKey;
+          option.textContent = target;
           genreSelect.appendChild(option);
         }
-        genreSelect.value = category;
+        genreSelect.value = option ? option.value : targetKey;
         genreSelect.dispatchEvent(new Event('change'));
       }
     }
