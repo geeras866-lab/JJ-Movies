@@ -112,11 +112,11 @@ function extractPrivateB2Path(rawUrl) {
   const val = String(rawUrl || "").trim();
   if (!val) return "";
 
-  const b2Fake = val.match(/^https?:\/\/(b2_[a-zA-Z0-9_-]+)\/(.+)$/i);
-  if (b2Fake) {
-    let pathPart = b2Fake[2].split("?")[0];
+  const storageFake = val.match(/^https?:\/\/((?:b2|tigris)_[a-zA-Z0-9_-]+)\/(.+)$/i);
+  if (storageFake) {
+    let pathPart = storageFake[2].split("?")[0];
     try { pathPart = decodeURIComponent(pathPart); } catch (_) {}
-    return b2Fake[1] + "/" + pathPart;
+    return storageFake[1] + "/" + pathPart;
   }
 
   if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) {
@@ -252,7 +252,7 @@ function parseExtraAudioData(rawVal) {
         continue;
       }
 
-      const colonMatch = seg.match(/^([a-zA-Z0-9 .()+_-]{2,28})\s*:\s*((?:https?:\/\/|b2_|[a-zA-Z0-9_-]+\/).+)$/i);
+      const colonMatch = seg.match(/^([a-zA-Z0-9 .()+_-]{2,28})\s*:\s*((?:https?:\/\/|b2_|tigris_|[a-zA-Z0-9_-]+\/).+)$/i);
       if (colonMatch && !/^https?$/i.test(colonMatch[1].trim())) {
         items.push({
           label: colonMatch[1].trim(),
@@ -469,7 +469,6 @@ export async function onRequestGet(context) {
   const secret = String(env.STREAM_APP_SECRET || env.APP_SECRET || "").trim();
   const clientIp = String(request.headers.get("CF-Connecting-IP") || "anon");
 
-  // Extra Audio Tracks & Track Label Override Resolver
   if (server === "audio") {
     const [audioData, workerUrl] = await Promise.all([
       resolveExtraAudioById(env, id, episodeId),
@@ -508,7 +507,6 @@ export async function onRequestGet(context) {
     });
   }
 
-  // Standard Server 1 (part=1 HD, part=2 480p) & Server 2 (Filemoon)
   const [file, workerUrl] = await Promise.all([
     resolveStreamPathById(env, id, episodeId, server, part),
     getActiveWorkerUrl(env)
