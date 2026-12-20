@@ -1,7 +1,7 @@
 function isPrivateStreamRef(rawUrl) {
   const val = String(rawUrl || "").trim();
   if (!val) return false;
-  if (/^https?:\/\/b2_[a-zA-Z0-9_-]+\//i.test(val)) return true;
+  if (/^https?:\/\/(?:b2|tigris)_[a-zA-Z0-9_-]+\//i.test(val)) return true;
   if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) return true;
   if (!/^https?:\/\//i.test(val)) return true;
   return false;
@@ -134,7 +134,6 @@ function sanitizeStreamList(rows) {
     if (!row || typeof row !== "object") return row;
     const copy = { ...row };
 
-    // Detect exact Print Quality & Audio Languages on server BEFORE hiding real B2 filename
     const detectedPrint = detectPrintQualityFromRow(copy);
     if (detectedPrint) {
       copy.print_quality = detectedPrint;
