@@ -225,24 +225,24 @@ hr{border-color:#303a50;margin:24px 0}
         <!-- OPTIONAL IN-APP STREAMING LINKS (SEPARATE HD & 480p BOXES) -->
         <div class="stream-box" id="movieStreamBox">
           <h3 style="color:#ff3867; margin-bottom:6px;">▶ Watch Online - Streaming Servers & Extra Audio (Optional)</h3>
-          <p class="muted" style="margin-top:0;"><b>Server 1 HD</b> & <b>480p Data Saver</b> links separate boxes lo direct ga paste cheyandi. <b>Server 2</b> lo backup link ivvandi.</p>
+          <p class="muted" style="margin-top:0;"><b>Server 1 HD</b> & <b>480p Data Saver</b> links (<code>b2_1/...</code> or <code>tigris_1/...</code>) separate boxes lo direct ga paste cheyandi. <b>Server 2</b> lo backup link ivvandi.</p>
 
           <div class="stream-sub-grid">
             <div>
               <label for="streamUrl1Hd">⚡ Server 1 — HD Print (1080p / 720p)</label>
-              <input id="streamUrl1Hd" type="text" placeholder="b2_1/Movie_1080p_BluRay.mkv">
+              <input id="streamUrl1Hd" type="text" placeholder="b2_1/Movie.mkv or tigris_1/Movie.mkv">
             </div>
             <div>
               <label for="streamUrl1Saver">📶 Server 1 — 480p Data Saver (Optional)</label>
-              <input id="streamUrl1Saver" type="text" placeholder="b2_1/Movie_480p_BluRay.mkv">
+              <input id="streamUrl1Saver" type="text" placeholder="b2_1/Movie_480p.mkv or tigris_1/Movie_480p.mkv">
             </div>
           </div>
 
           <label for="streamUrl2">🚀 Server 2 — Backup Embed URL (Optional)</label>
           <input id="streamUrl2" type="text" placeholder="https://...">
 
-          <label for="extraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_Audio_Path)</label>
-          <input id="extraAudioInput" type="text" placeholder="Telugu=b2_1/Movie_Telugu.m4a | Hindi=b2_1/Movie_Hindi.m4a">
+          <label for="extraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_or_Tigris_Audio_Path)</label>
+          <input id="extraAudioInput" type="text" placeholder="Telugu=tigris_1/Movie_Telugu.m4a | Hindi=b2_1/Movie_Hindi.m4a">
         </div>
 
         <label for="description">Description</label>
@@ -320,19 +320,19 @@ hr{border-color:#303a50;margin:24px 0}
         <div class="stream-sub-grid">
           <div>
             <label for="episodeStream1Hd">⚡ Server 1 — HD Print (1080p / 720p)</label>
-            <input id="episodeStream1Hd" type="text" placeholder="b2_1/S01E01_1080p.mkv">
+            <input id="episodeStream1Hd" type="text" placeholder="b2_1/S01E01.mkv or tigris_1/S01E01.mkv">
           </div>
           <div>
             <label for="episodeStream1Saver">📶 Server 1 — 480p Data Saver (Optional)</label>
-            <input id="episodeStream1Saver" type="text" placeholder="b2_1/S01E01_480p.mkv">
+            <input id="episodeStream1Saver" type="text" placeholder="b2_1/S01E01_480p.mkv or tigris_1/S01E01_480p.mkv">
           </div>
         </div>
 
         <label for="episodeStream2">🚀 Server 2 — Backup URL (Optional)</label>
         <input id="episodeStream2" type="text" placeholder="https://...">
 
-        <label for="episodeExtraAudio">🔊 Extra Audio Tracks (Optional — Language=B2_Audio_Path)</label>
-        <input id="episodeExtraAudio" type="text" placeholder="Telugu=b2_1/S01E01_Telugu.m4a | Hindi=b2_1/S01E01_Hindi.m4a">
+        <label for="episodeExtraAudio">🔊 Extra Audio Tracks (Optional — Language=B2_or_Tigris_Audio_Path)</label>
+        <input id="episodeExtraAudio" type="text" placeholder="Telugu=tigris_1/S01E01_Telugu.m4a | Hindi=b2_1/S01E01_Hindi.m4a">
 
         <button type="submit" id="saveEpisodeBtn">Save Episode</button>
         <button type="button" id="cancelEpisodeBtn" class="secondary hidden">Cancel Edit</button>
@@ -341,7 +341,7 @@ hr{border-color:#303a50;margin:24px 0}
       <hr>
       <h3>⚡ Bulk Add (many episodes at once)</h3>
       <p class="muted">Prathi line ki okka episode: <code>episode_no | server1_hd | server2(optional)</code>. Season number paina input nundi teesukuntundi.</p>
-      <textarea id="episodeBulkInput" placeholder="1 | b2_1/VisionQuest_S01E01.mkv | https://...&#10;2 | b2_1/VisionQuest_S01E02.mkv&#10;3 | b2_1/VisionQuest_S01E03.mkv"></textarea>
+      <textarea id="episodeBulkInput" placeholder="1 | tigris_1/VisionQuest_S01E01.mkv | https://...&#10;2 | b2_1/VisionQuest_S01E02.mkv&#10;3 | tigris_1/VisionQuest_S01E03.mkv"></textarea>
       <button type="button" id="bulkEpisodeBtn">Add All Episodes</button>
 
       <hr>
@@ -360,19 +360,19 @@ hr{border-color:#303a50;margin:24px 0}
         <div class="stream-sub-grid">
           <div>
             <label for="quickStream1HdInput">⚡ Server 1 — HD Print (1080p / 720p)</label>
-            <input id="quickStream1HdInput" type="text" placeholder="b2_1/Movie_1080p_BluRay.mkv">
+            <input id="quickStream1HdInput" type="text" placeholder="b2_1/Movie.mkv or tigris_1/Movie.mkv">
           </div>
           <div>
             <label for="quickStream1SaverInput">📶 Server 1 — 480p Data Saver (Optional)</label>
-            <input id="quickStream1SaverInput" type="text" placeholder="b2_1/Movie_480p_BluRay.mkv">
+            <input id="quickStream1SaverInput" type="text" placeholder="b2_1/Movie_480p.mkv or tigris_1/Movie_480p.mkv">
           </div>
         </div>
 
         <label for="quickStream2Input">🚀 Server 2 — Backup URL (Optional)</label>
         <input id="quickStream2Input" type="text" placeholder="https://...">
 
-        <label for="quickExtraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_Audio_Path)</label>
-        <input id="quickExtraAudioInput" type="text" placeholder="Telugu=b2_1/Movie_Telugu.m4a | Hindi=b2_1/Movie_Hindi.m4a">
+        <label for="quickExtraAudioInput">🔊 Extra Audio Tracks (Optional — Language=B2_or_Tigris_Audio_Path)</label>
+        <input id="quickExtraAudioInput" type="text" placeholder="Telugu=tigris_1/Movie_Telugu.m4a | Hindi=b2_1/Movie_Hindi.m4a">
 
         <button type="submit" id="saveQuickStreamBtn">Save Stream & Audio Links</button>
         <button type="button" id="clearQuickStreamBtn" class="secondary">Clear Stream & Audio Links</button>
@@ -574,7 +574,7 @@ hr{border-color:#303a50;margin:24px 0}
     if (raw.indexOf("|") !== -1) {
       return raw.split("|").map(function (p) { return normalizeStreamInputUrl(p); }).filter(Boolean).join(" | ");
     }
-    if (!/^https?:\/\//i.test(raw) && (isDirectVideoFile(raw) || /^b2_[a-zA-Z0-9_-]+\//i.test(raw))) {
+    if (!/^https?:\/\//i.test(raw) && (isDirectVideoFile(raw) || /^(?:b2|tigris)_[a-zA-Z0-9_-]+\//i.test(raw))) {
       return raw.replace(/^\/+/, "");
     }
     if (/^[A-Za-z0-9_-]{6,20}$/.test(raw)) {
@@ -614,7 +614,7 @@ hr{border-color:#303a50;margin:24px 0}
           target = entry.slice(eq + 1).trim();
         }
         if (!target) return "";
-        if (!/^https?:\/\//i.test(target) && (isDirectAudioFile(target) || /^b2_[a-zA-Z0-9_-]+\//i.test(target))) {
+        if (!/^https?:\/\//i.test(target) && (isDirectAudioFile(target) || /^(?:b2|tigris)_[a-zA-Z0-9_-]+\//i.test(target))) {
           target = target.replace(/^\/+/, "");
         } else if (!/^https?:\/\//i.test(target)) {
           target = safeHttpUrl("https://" + target);
